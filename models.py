@@ -250,11 +250,14 @@ class NicBase(Base):
 
 class Formula(Base):
   __tablename__ = "formulas"
+  __table_args__ = (
+    CheckConstraint("nic_level != 'CUSTOM'", name="ck_formula_not_custom_nic"),
+  )
 
   id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)
   slug: Mapped[str] = mapped_column(String(255), unique=True, index=True)
   name: Mapped[str] = mapped_column(String(255))
-  nic_level: Mapped[float] = mapped_column(Numeric(3, 1))
+  nic_level: Mapped[NicLevel] = mapped_column(nic_level_enum)
   flavor_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("flavors.id"), index=True)
   is_old_mix: Mapped[bool] = mapped_column(Boolean, default=False)
 
