@@ -590,7 +590,6 @@ class Order(Base):
   is_overrun: Mapped[bool] = mapped_column(Boolean, default=False, server_default=text("false"))
   is_archived: Mapped[bool] = mapped_column(Boolean, default=False)
   is_canceled: Mapped[bool] = mapped_column(Boolean, default=False)
-  hq_location_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("locations.id"), index=True)
 
   created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
   updated_at: Mapped[datetime] = mapped_column(
@@ -599,17 +598,9 @@ class Order(Base):
 
   # --- RELATIONSHIPS ---
   eliquid: Mapped["Eliquid"] = relationship(back_populates="orders")
-  hq_location: Mapped["Location | None"] = relationship()
 
   # 1. Production floor splits (which physical Batch / lot fulfills which bottles)
   batch_fulfillments: Mapped[list["OrderBatchFulfillment"]] = relationship(
-    back_populates="order",
-    cascade="all, delete-orphan",
-    passive_deletes=True,
-  )
-
-  # 2. Distribution splits (which store/warehouse Location receives which bottles)
-  location_allocations: Mapped[list["OrderAllocation"]] = relationship(
     back_populates="order",
     cascade="all, delete-orphan",
     passive_deletes=True,
@@ -654,28 +645,6 @@ class Order(Base):
   @property
   def unmixed_quantity(self) -> int:
     return sum(f.quantity for f in self.batch_fulfillments if f.batch_id is None)
-
-  # --- LOCATION DISTRIBUTION HELPERS ---
-  @property
-  def hq_quantity(self) -> int | None:
-    total = self.fulfilled_quantity if self.fulfilled_quantity is not None else self.ordered_quantity
-    if total is None:
-      return None
-    return max(total - sum(a.quantity for a in self.location_allocations), 0)
-
-  @property
-  def is_hq_quantity_projected(self) -> bool:
-    return self.fulfilled_quantity is None
-
-  @property
-  def allocated_quantity(self) -> int:
-    return sum(a.quantity for a in self.location_allocations)
-
-  @property
-  def allocation_shortfall(self) -> int | None:
-    if self.fulfilled_quantity is None:
-      return None
-    return max(self.allocated_quantity - self.fulfilled_quantity, 0)
   
   def resolve_target_nic_str(self, selected_formula: "Formula | None" = None) -> float | None:
     """Resolves target_nic_str using either the Eliquid's fixed formula or the user-picked formula."""
@@ -727,26 +696,6 @@ class OrderActivityLog(Base):
       f"<OrderActivityLog {self.order.order_number!r} "
       f"type={self.type} old_value={self.old_value} new_value={self.new_value}>"
     )
-
-
-class OrderAllocation(Base):
-  __tablename__ = "order_allocations"
-
-  __table_args__ = (
-    UniqueConstraint("order_id", "location_id", name="uq_order_allocations_order_location"),
-    CheckConstraint("quantity > 0", name="ck_order_allocations_quantity_positive"),
-  )
-
-  id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)
-  order_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("orders.id", ondelete="CASCADE"), index=True)
-  location_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("locations.id"), index=True)
-  quantity: Mapped[int]
-
-  order: Mapped["Order"] = relationship(back_populates="location_allocations")
-  location: Mapped["Location"] = relationship()
-
-  def __repr__(self) -> str:
-    return f"<OrderAllocation {self.quantity}>"
 
 
 class OrderBatchFulfillment(Base):
