@@ -308,6 +308,22 @@ class Formula(Base):
   def has_premix_available(self) -> bool:
     """Dynamic replacement for the removed is_pre_mix boolean column."""
     return self.available_premix_ml > Decimal("0")
+  
+  def compute_target_nic_str(self, custom_nic_mg: Decimal | float | None = None) -> float:
+    """
+    Returns the target_nic_str ratio for a given custom nic level (mg/mL):
+    - Legacy 'is_old_mix' formula: (nic_mg / 2.5) / 100  (e.g., 5mg -> 0.020000)
+    - Standard formula: nic_mg / 1000.0               (e.g., 10mg -> 0.010000)
+    - No custom nic level provided: returns the formula's own fixed target_nic_str.
+    """
+    if custom_nic_mg is None:
+      return float(self.target_nic_str)
+
+    nic_mg = float(custom_nic_mg)
+    if self.is_old_mix:
+      return round((nic_mg / 2.5) / 100.0, 6)
+
+    return round(nic_mg / 1000.0, 6)
 
   def __repr__(self) -> str:
     return f"<Formula {self.slug!r}>"
@@ -657,6 +673,19 @@ class Order(Base):
     if self.fulfilled_quantity is None:
       return None
     return max(self.allocated_quantity - self.fulfilled_quantity, 0)
+  
+  def resolve_target_nic_str(self, selected_formula: "Formula | None" = None) -> float | None:
+    """Resolves target_nic_str using either the Eliquid's fixed formula or the user-picked formula."""
+    formula = selected_formula or self.eliquid.formula
+    if formula is None:
+      return None
+
+    if self.eliquid.nic_level == NicLevel.CUSTOM:
+      if self.custom_nic_level is None:
+        return None
+      return formula.compute_target_nic_str(self.custom_nic_level)
+
+    return float(formula.target_nic_str)
 
   def __repr__(self) -> str:
     return (
