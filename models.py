@@ -309,21 +309,21 @@ class Formula(Base):
     """Dynamic replacement for the removed is_pre_mix boolean column."""
     return self.available_premix_ml > Decimal("0")
   
-  def compute_target_nic_str(self, custom_nic_mg: Decimal | float | None = None) -> float:
+  def compute_target_nic_str(self, custom_nic_level_mg: Decimal | float | None = None) -> float:
     """
     Returns the target_nic_str ratio for a given custom nic level (mg/mL):
-    - Legacy 'is_old_mix' formula: (nic_mg / 2.5) / 100  (e.g., 5mg -> 0.020000)
-    - Standard formula: nic_mg / 1000.0               (e.g., 10mg -> 0.010000)
+    - Legacy 'is_old_mix' formula: (nic_level_mg / 2.5) / 100  (e.g., 5mg -> 0.020000)
+    - Standard formula: nic_level_mg / 1000.0               (e.g., 10mg -> 0.010000)
     - No custom nic level provided: returns the formula's own fixed target_nic_str.
     """
-    if custom_nic_mg is None:
+    if custom_nic_level_mg is None:
       return float(self.target_nic_str)
 
-    nic_mg = float(custom_nic_mg)
+    nic_level_mg = float(custom_nic_level_mg)
     if self.is_old_mix:
-      return round((nic_mg / 2.5) / 100.0, 6)
+      return round((nic_level_mg / 2.5) / 100.0, 6)
 
-    return round(nic_mg / 1000.0, 6)
+    return round(nic_level_mg / 1000.0, 6)
 
   def __repr__(self) -> str:
     return f"<Formula {self.slug!r}>"
@@ -568,7 +568,7 @@ class Order(Base):
     ),
     CheckConstraint(
       # "custom_nic_level IS NULL OR (custom_nic_level >= 0 AND custom_nic_level <= 20)",
-      "custom_nic_level IS NULL OR custom_nic_level >= 0",
+      "custom_nic_level_mg IS NULL OR custom_nic_level_mg >= 0",
       name="ck_order_custom_nic_range",
     ),
   )
@@ -578,7 +578,7 @@ class Order(Base):
   eliquid_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("eliquids.id"), index=True)
 
   # Populated ONLY when eliquid.nic_level == NicLevel.CUSTOM (e.g., 1.5, 4.5, 12.0 mg/mL)
-  custom_nic_level: Mapped[Decimal | None] = mapped_column(Numeric(4, 1), nullable=True)
+  custom_nic_level_mg: Mapped[Decimal | None] = mapped_column(Numeric(4, 1), nullable=True)
 
   ordered_quantity: Mapped[int | None]
   fulfilled_quantity: Mapped[int | None]
@@ -681,9 +681,9 @@ class Order(Base):
       return None
 
     if self.eliquid.nic_level == NicLevel.CUSTOM:
-      if self.custom_nic_level is None:
+      if self.custom_nic_level_mg is None:
         return None
-      return formula.compute_target_nic_str(self.custom_nic_level)
+      return formula.compute_target_nic_str(self.custom_nic_level_mg)
 
     return float(formula.target_nic_str)
 
