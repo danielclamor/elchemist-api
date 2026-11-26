@@ -80,7 +80,7 @@ class NicLevel(enum.Enum):
   MG_20 = (20, "20mg")
   HIT_35 = (20, "hit35")
   HIT_50 = (20, "hit50")
-  CUSTOM = (None, "custom")  # no fixed strength; the number comes from the formula
+  CUSTOM = (None, "custom")  # no fixed strength
 
   def __new__(cls, mg: int | None, label: str):
     obj = object.__new__(cls)
@@ -135,11 +135,12 @@ class Eliquid(Base):
     DateTime(timezone=True), server_default=func.now(), onupdate=func.now()
   )
   
-  formula: Mapped["Formula"] = relationship()
+  formula: Mapped["Formula | None"] = relationship(back_populates="eliquids")
   flavor: Mapped["Flavor"] = relationship(back_populates="eliquids", lazy="joined")
   
   production_orders: Mapped[list["ProductionOrder"]] = relationship(back_populates="eliquid")
-
+  orders: Mapped[list["Order"]] = relationship(back_populates="eliquid")
+  
   @property
   def brand(self) -> str:
     return self.flavor.brand
@@ -151,6 +152,10 @@ class Eliquid(Base):
   @property
   def nic_type(self) -> NicType:
     return self.flavor.nic_type
+  
+  @property
+  def is_custom_nic(self) -> bool:
+    return self.nic_level == NicLevel.CUSTOM
 
   def __repr__(self) -> str:
     return f"<Eliquid {self.description!r}>"
@@ -251,7 +256,6 @@ class Formula(Base):
   name: Mapped[str] = mapped_column(String(255))
   nic_level: Mapped[float] = mapped_column(Numeric(3, 1))
   flavor_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("flavors.id"), index=True)
-  is_pre_mix: Mapped[bool] = mapped_column(Boolean, default=False)
   is_old_mix: Mapped[bool] = mapped_column(Boolean, default=False)
 
   target_nic_str: Mapped[float] = mapped_column(Numeric(7, 6))
@@ -270,8 +274,9 @@ class Formula(Base):
   flavorings: Mapped[list["Flavoring"]] = relationship(
     back_populates="formula", cascade="all, delete-orphan"
   )
-  
+  eliquids: Mapped[list["Eliquid"]] = relationship(back_populates="formula")
   mix_sessions: Mapped[list["MixSession"]] = relationship(back_populates="formula", passive_deletes=True)
+  batches: Mapped[list["Batch"]] = relationship(back_populates="formula", passive_deletes=True)
   flavor: Mapped["Flavor"] = relationship(back_populates="formulas", lazy="joined")
 
   @property
@@ -293,6 +298,16 @@ class Formula(Base):
   @property
   def nic_base_pg(self) -> float:
     return sum(b.ratio for b in self.nic_bases if not b.is_vg)
+
+  @property
+  def available_premix_ml(self) -> Decimal:
+    """Total unreserved physical volume currently sitting on the shelf across all active premix batches."""
+    return sum((b.unreserved_volume_ml for b in self.batches), Decimal("0.00"))
+
+  @property
+  def has_premix_available(self) -> bool:
+    """Dynamic replacement for the removed is_pre_mix boolean column."""
+    return self.available_premix_ml > Decimal("0")
 
   def __repr__(self) -> str:
     return f"<Formula {self.slug!r}>"
@@ -476,7 +491,7 @@ class MixSession(Base):
   batch_volume_ml: Mapped[Decimal | None] = mapped_column(Numeric(10, 2))
   batch_weight_g: Mapped[Decimal | None] = mapped_column(Numeric(10, 2))
   mixed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
-  is_archived: Mapped[bool] = mapped_column(Boolean, default=False)
+  is_archived: Mapped[bool | None] = mapped_column(Boolean, default=False)
   created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
   updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now())
 
@@ -503,6 +518,419 @@ class MixSessionCounter(Base):
     return f"<MixSessionCounter {self.date} {self.last_number!r}>"
 
 
+class OrderCounter(Base):
+  __tablename__ = "order_counters"
+
+  __table_args__ = (
+    CheckConstraint("id = 1", name="ck_order_counter_single_row"),
+  )
+
+  # Single row locked while handing out order numbers; first order gets 1000
+  id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=False, default=1)
+  last_number: Mapped[int] = mapped_column(Integer, nullable=False, default=999)
+
+
+class OrderStatus(enum.Enum):
+  FULFILLED = "fulfilled"
+  IN_PROGRESS = "in_progress"
+  PENDING = "pending"
+  MIXED = "mixed"
+  PUMPED = "pumped"
+
+
+order_status_enum = Enum(OrderStatus, name="orderstatus")
+
+
+class Order(Base):
+  __tablename__ = "orders"
+
+  __table_args__ = (
+    Index(
+      "ix_orders_active",
+      "created_at",
+      postgresql_where=text("is_archived = false"),
+    ),
+    CheckConstraint(
+      # "custom_nic_level IS NULL OR (custom_nic_level >= 0 AND custom_nic_level <= 20)",
+      "custom_nic_level IS NULL OR custom_nic_level >= 0",
+      name="ck_order_custom_nic_range",
+    ),
+  )
+
+  id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)
+  order_number: Mapped[str] = mapped_column(String(20), unique=True, index=True)
+  eliquid_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("eliquids.id"), index=True)
+
+  # Populated ONLY when eliquid.nic_level == NicLevel.CUSTOM (e.g., 1.5, 4.5, 12.0 mg/mL)
+  custom_nic_level: Mapped[Decimal | None] = mapped_column(Numeric(4, 1), nullable=True)
+
+  ordered_quantity: Mapped[int | None]
+  fulfilled_quantity: Mapped[int | None]
+  status: Mapped[OrderStatus] = mapped_column(order_status_enum, default=OrderStatus.PENDING)
+  is_priority: Mapped[bool] = mapped_column(Boolean, default=False)
+  is_overrun: Mapped[bool] = mapped_column(Boolean, default=False, server_default=text("false"))
+  is_archived: Mapped[bool] = mapped_column(Boolean, default=False)
+  is_canceled: Mapped[bool] = mapped_column(Boolean, default=False)
+  hq_location_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("locations.id"), index=True)
+
+  created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+  updated_at: Mapped[datetime] = mapped_column(
+    DateTime(timezone=True), server_default=func.now(), onupdate=func.now()
+  )
+
+  # --- RELATIONSHIPS ---
+  eliquid: Mapped["Eliquid"] = relationship(back_populates="orders")
+  hq_location: Mapped["Location | None"] = relationship()
+
+  # 1. Production floor splits (which physical Batch / lot fulfills which bottles)
+  batch_fulfillments: Mapped[list["OrderBatchFulfillment"]] = relationship(
+    back_populates="order",
+    cascade="all, delete-orphan",
+    passive_deletes=True,
+  )
+
+  # 2. Distribution splits (which store/warehouse Location receives which bottles)
+  location_allocations: Mapped[list["OrderAllocation"]] = relationship(
+    back_populates="order",
+    cascade="all, delete-orphan",
+    passive_deletes=True,
+  )
+
+  activity_logs: Mapped[list["OrderActivityLog"]] = relationship(
+    back_populates="order",
+    cascade="all, delete-orphan",
+    order_by=lambda: (OrderActivityLog.triggered_at, OrderActivityLog.id),
+  )
+
+  # --- NICOTINE & VOLUME HELPERS ---
+  @property
+  def effective_nic_level_mg(self) -> float | None:
+    if self.eliquid.nic_level == NicLevel.CUSTOM:
+      return float(self.custom_nic_level) if self.custom_nic_level is not None else None
+    return float(self.eliquid.nic_level.mg) if self.eliquid.nic_level.mg is not None else None
+
+  @property
+  def effective_target_nic_str(self) -> float | None:
+    if self.eliquid.nic_level == NicLevel.CUSTOM:
+      return float(self.custom_nic_level) / 1000.0 if self.custom_nic_level is not None else None
+    if self.eliquid.formula is not None:
+      return float(self.eliquid.formula.target_nic_str)
+    return None
+
+  @property
+  def order_volume_ml(self) -> int:
+    if self.ordered_quantity is None:
+      return 0
+    return int(self.eliquid.bottle_size.ml * self.ordered_quantity)
+
+  # --- PRODUCTION PROGRESS HELPERS ---
+  @property
+  def total_pumped_quantity(self) -> int:
+    return sum(f.pumped_quantity for f in self.batch_fulfillments)
+
+  @property
+  def total_labeled_quantity(self) -> int:
+    return sum(f.labeled_quantity for f in self.batch_fulfillments)
+
+  @property
+  def unmixed_quantity(self) -> int:
+    return sum(f.quantity for f in self.batch_fulfillments if f.batch_id is None)
+
+  # --- LOCATION DISTRIBUTION HELPERS ---
+  @property
+  def hq_quantity(self) -> int | None:
+    total = self.fulfilled_quantity if self.fulfilled_quantity is not None else self.ordered_quantity
+    if total is None:
+      return None
+    return max(total - sum(a.quantity for a in self.location_allocations), 0)
+
+  @property
+  def is_hq_quantity_projected(self) -> bool:
+    return self.fulfilled_quantity is None
+
+  @property
+  def allocated_quantity(self) -> int:
+    return sum(a.quantity for a in self.location_allocations)
+
+  @property
+  def allocation_shortfall(self) -> int | None:
+    if self.fulfilled_quantity is None:
+      return None
+    return max(self.allocated_quantity - self.fulfilled_quantity, 0)
+
+  def __repr__(self) -> str:
+    return (
+      f"<Order {self.order_number!r} "
+      f"eliquid={self.eliquid.description!r} "
+      f"quantity={self.ordered_quantity} status={self.status.value}>"
+    )
+
+
+class OrderActivityType(enum.Enum):
+  CREATED = "created"
+  ADJUST_QUANTITY = "quantity"
+  CHANGE_STATUS = "status"
+  SWITCH_PRIORITY = "is_priority"
+  TOGGLE_ARCHIVED = "is_archived"
+  CANCEL_ORDER = "is_canceled"
+
+
+order_activity_type_enum = Enum(OrderActivityType, name="orderactivitytype")
+
+
+class OrderActivityLog(Base):
+  __tablename__ = "order_activity_logs"
+
+  id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)
+  order_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("orders.id", ondelete="CASCADE"), index=True)
+  type: Mapped[OrderActivityType] = mapped_column(order_activity_type_enum)
+  old_value: Mapped[str | None] = mapped_column(String(255))
+  new_value: Mapped[str | None] = mapped_column(String(255))
+  triggered_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+  order: Mapped["Order"] = relationship(back_populates="activity_logs")
+
+  def __repr__(self) -> str:
+    return (
+      f"<OrderActivityLog {self.order.order_number!r} "
+      f"type={self.type} old_value={self.old_value} new_value={self.new_value}>"
+    )
+
+
+class OrderAllocation(Base):
+  __tablename__ = "order_allocations"
+
+  __table_args__ = (
+    UniqueConstraint("order_id", "location_id", name="uq_order_allocations_order_location"),
+    CheckConstraint("quantity > 0", name="ck_order_allocations_quantity_positive"),
+  )
+
+  id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)
+  order_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("orders.id", ondelete="CASCADE"), index=True)
+  location_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("locations.id"), index=True)
+  quantity: Mapped[int]
+
+  order: Mapped["Order"] = relationship(back_populates="location_allocations")
+  location: Mapped["Location"] = relationship()
+
+  def __repr__(self) -> str:
+    return f"<OrderAllocation {self.quantity}>"
+
+
+class OrderBatchFulfillment(Base):
+  __tablename__ = "order_batch_fulfillments"
+
+  __table_args__ = (
+    CheckConstraint("quantity > 0", name="ck_fulfillment_quantity_positive"),
+    CheckConstraint(
+      "pumped_quantity >= 0 AND pumped_quantity <= quantity",
+      name="ck_fulfillment_pumped_range",
+    ),
+    CheckConstraint(
+      "labeled_quantity >= 0 AND labeled_quantity <= pumped_quantity",
+      name="ck_fulfillment_labeled_range",
+    ),
+    # Fast lookup for the "Needs Mixing" queue (batch_id IS NULL)
+    Index(
+      "ix_fulfillments_needs_mixing",
+      "created_at",
+      postgresql_where=text("batch_id IS NULL"),
+    ),
+    # Fast lookup for active pumping & labeling work
+    Index(
+      "ix_fulfillments_active_work",
+      "batch_id",
+      postgresql_where=text("labeled_quantity < quantity"),
+    ),
+  )
+
+  id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)
+  order_id: Mapped[uuid.UUID] = mapped_column(
+    ForeignKey("orders.id", ondelete="CASCADE"), index=True
+  )
+  # NULL while waiting in the "Needs Mixing" queue; populated once assigned to a Batch
+  batch_id: Mapped[uuid.UUID | None] = mapped_column(
+    ForeignKey("batches.id", ondelete="SET NULL"), index=True, nullable=True
+  )
+
+  quantity: Mapped[int] = mapped_column(Integer, nullable=False)
+  pumped_quantity: Mapped[int] = mapped_column(Integer, default=0, server_default=text("0"), nullable=False)
+  labeled_quantity: Mapped[int] = mapped_column(Integer, default=0, server_default=text("0"), nullable=False)
+
+  created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+  updated_at: Mapped[datetime] = mapped_column(
+    DateTime(timezone=True), server_default=func.now(), onupdate=func.now()
+  )
+
+  # --- RELATIONSHIPS ---
+  order: Mapped["Order"] = relationship(back_populates="batch_fulfillments")
+  batch: Mapped["Batch | None"] = relationship(back_populates="order_fulfillments")
+  pump_logs: Mapped[list["PumpLog"]] = relationship(
+    back_populates="fulfillment",
+    cascade="all, delete-orphan",
+    order_by=lambda: (PumpLog.pumped_at, PumpLog.id),
+  )
+
+  # --- COMPUTED HELPERS ---
+  @property
+  def remaining_to_pump(self) -> int:
+    return max(self.quantity - self.pumped_quantity, 0)
+
+  @property
+  def remaining_to_label(self) -> int:
+    return max(self.pumped_quantity - self.labeled_quantity, 0)
+
+  @property
+  def volume_ml(self) -> int:
+    return int(self.order.eliquid.bottle_size.ml * self.quantity)
+
+  @property
+  def batch_number(self) -> str | None:
+    """Lot/batch code printed on the bottle labels for this specific split."""
+    return self.batch.batch_number if self.batch else None
+
+  @property
+  def stage(self) -> str:
+    """Computed floor stage—never out of sync with Batch or PumpLog."""
+    if self.batch_id is None or self.batch is None:
+      return "NEEDS_MIXING"
+    if self.batch.status == BatchStatus.IN_PROGRESS:
+      return "MIXING"
+    if self.pumped_quantity < self.quantity:
+      return "READY_TO_PUMP"
+    if self.labeled_quantity < self.quantity:
+      return "READY_TO_LABEL"
+    return "COMPLETED"
+
+  def __repr__(self) -> str:
+    return (
+      f"<OrderBatchFulfillment order={self.order.order_number!r} "
+      f"qty={self.quantity} pumped={self.pumped_quantity} labeled={self.labeled_quantity} "
+      f"stage={self.stage}>"
+    )
+
+
+class BatchStatus(enum.Enum):
+  IN_PROGRESS = "in_progress"
+  MIXED = "mixed"
+
+
+batch_status_enum = Enum(BatchStatus, name="batchstatus")
+
+
+class Batch(Base):
+  __tablename__ = "batches"
+
+  __table_args__ = (
+    Index(
+      "ix_batches_active",
+      "created_at",
+      postgresql_where=text("is_archived = false"),
+    ),
+    # Fast lookup for available premix stock by formula (FIFO by mixed_at)
+    Index(
+      "ix_batches_available_premix",
+      "formula_id",
+      "mixed_at",
+      postgresql_where=text("status = 'MIXED' AND is_depleted = false AND physical_remaining_ml > 0"),
+    ),
+    # Enforces that batch_number is populated as soon as status becomes MIXED
+    CheckConstraint(
+      "(status = 'IN_PROGRESS') OR (status = 'MIXED' AND batch_number IS NOT NULL)",
+      name="ck_batch_mixed_requires_batch_number",
+    ),
+  )
+
+  id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)
+  # NULL while IN_PROGRESS; populated with lot/batch number + suffix when marked MIXED
+  batch_number: Mapped[str | None] = mapped_column(String(50), unique=True, index=True, nullable=True)
+
+  formula_id: Mapped[uuid.UUID | None] = mapped_column(
+    ForeignKey("formulas.id", ondelete="SET NULL"), index=True
+  )
+  formula_name_snapshot: Mapped[str | None] = mapped_column(String(255))
+  # Target nicotine ratio (e.g., 0.003000 for 3mg, or 0.001500 for 1.5mg custom order)
+  target_nic_str: Mapped[Decimal | None] = mapped_column(Numeric(7, 6))
+
+  status: Mapped[BatchStatus] = mapped_column(
+    batch_status_enum, default=BatchStatus.IN_PROGRESS, index=True
+  )
+  recipe_snapshot: Mapped[dict | None] = mapped_column(JSONB)
+
+  # Mixer's actual mixed volume & weight entered on the bench
+  batch_volume_ml: Mapped[Decimal | None] = mapped_column(Numeric(10, 2))
+  batch_weight_g: Mapped[Decimal | None] = mapped_column(Numeric(10, 2))
+
+  # Live physical volume left in the jug (initialized to batch_volume_ml when MIXED, updated via PumpLog)
+  physical_remaining_ml: Mapped[Decimal | None] = mapped_column(Numeric(10, 2))
+  is_depleted: Mapped[bool] = mapped_column(Boolean, default=False, server_default=text("false"))
+
+  mixed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+  is_archived: Mapped[bool] = mapped_column(Boolean, default=False)
+  created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+  updated_at: Mapped[datetime] = mapped_column(
+    DateTime(timezone=True), server_default=func.now(), onupdate=func.now()
+  )
+
+  # --- RELATIONSHIPS ---
+  formula: Mapped["Formula | None"] = relationship(back_populates="batches")
+
+  order_fulfillments: Mapped[list["OrderBatchFulfillment"]] = relationship(
+    back_populates="batch", passive_deletes=True
+  )
+
+  pump_logs: Mapped[list["PumpLog"]] = relationship(back_populates="batch")
+
+  # --- COMPUTED INVENTORY & VOLUME HELPERS ---
+  @property
+  def total_orders_volume_ml(self) -> int:
+    """Total mL required by all active order fulfillments currently assigned to this batch."""
+    return int(
+      sum(
+        f.quantity * f.order.eliquid.bottle_size.ml
+        for f in self.order_fulfillments
+        if not f.order.is_canceled
+      )
+    )
+
+  @property
+  def is_available_premix(self) -> bool:
+    """True whenever this batch has been mixed and still has physical liquid on the shelf."""
+    return (
+      self.status == BatchStatus.MIXED
+      and not self.is_depleted
+      and self.physical_remaining_ml is not None
+      and self.physical_remaining_ml > Decimal("0")
+    )
+
+  @property
+  def unreserved_volume_ml(self) -> Decimal:
+    """Physical liquid left in the jug minus unpumped bottles already promised to active orders."""
+    if not self.is_available_premix:
+      return Decimal("0.00")
+
+    reserved = sum(
+      (f.quantity - f.pumped_quantity) * f.order.eliquid.bottle_size.ml
+      for f in self.order_fulfillments
+      if not f.order.is_canceled and f.pumped_quantity < f.quantity
+    )
+    return max(self.physical_remaining_ml - Decimal(reserved), Decimal("0.00"))
+
+  def __repr__(self) -> str:
+    return f"<Batch {self.batch_number or self.id!r} status={self.status.value}>"
+
+
+class BatchCounter(Base):
+  __tablename__ = "batch_counters"
+
+  # One row per day so the sequence restarts daily when generating batch_number upon mixing
+  date: Mapped[date] = mapped_column(Date, primary_key=True)
+  last_number: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+
+  def __repr__(self) -> str:
+    return f"<BatchCounter {self.date} {self.last_number!r}>"
+
+
 class Location(Base):
   __tablename__ = "locations"
   
@@ -525,3 +953,48 @@ class Location(Base):
   
   def __repr__(self) -> str:
     return f"<Location {self.name!r}>"
+  
+
+class PumpLog(Base):
+  __tablename__ = "pump_logs"
+
+  __table_args__ = (
+    CheckConstraint("ending_ml <= starting_ml AND ending_ml >= 0", name="ck_pump_log_valid_readings"),
+    CheckConstraint("bottles_pumped > 0", name="ck_pump_log_positive_bottles"),
+  )
+
+  id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)
+  fulfillment_id: Mapped[uuid.UUID] = mapped_column(
+    ForeignKey("order_batch_fulfillments.id", ondelete="CASCADE"), index=True
+  )
+  # Stored directly on PumpLog as well so even if a fulfillment is later reassigned,
+  # this physical pump event stays permanently linked to the exact Batch lot pumped.
+  batch_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("batches.id"), index=True)
+
+  bottles_pumped: Mapped[int] = mapped_column(Integer, nullable=False)
+  starting_ml: Mapped[Decimal] = mapped_column(Numeric(10, 2), nullable=False)
+  ending_ml: Mapped[Decimal] = mapped_column(Numeric(10, 2), nullable=False)
+  expected_used_ml: Mapped[Decimal] = mapped_column(Numeric(10, 2), nullable=False)
+  notes: Mapped[str | None] = mapped_column(String(255))
+
+  pumped_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+  # --- RELATIONSHIPS ---
+  fulfillment: Mapped["OrderBatchFulfillment"] = relationship(back_populates="pump_logs")
+  batch: Mapped["Batch"] = relationship(back_populates="pump_logs")
+
+  # --- AUDIT HELPERS ---
+  @property
+  def actual_used_ml(self) -> Decimal:
+    return self.starting_ml - self.ending_ml
+
+  @property
+  def variance_ml(self) -> Decimal:
+    """Positive = overfill/line loss; Negative = jug had more liquid than nominal bottle volume."""
+    return self.actual_used_ml - self.expected_used_ml
+
+  def __repr__(self) -> str:
+    return (
+      f"<PumpLog batch={self.batch_id!r} bottles={self.bottles_pumped} "
+      f"start={self.starting_ml} end={self.ending_ml}>"
+    )
