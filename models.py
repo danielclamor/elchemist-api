@@ -698,6 +698,18 @@ class OrderActivityLog(Base):
     )
 
 
+class FulfillmentStatus(enum.Enum):
+  NEEDS_MIXING = "needs_mixing"       # batch_id IS NULL (waiting in mixing queue)
+  MIXING = "mixing"                   # assigned to a Batch with BatchStatus.IN_PROGRESS
+  READY_TO_PUMP = "ready_to_pump"     # Batch is MIXED (or pulled from premix), pumped_quantity < quantity
+  PUMPING = "pumping"                 # operator clicked "Start Pumping" (open PumpLog with pumped_at IS NULL)
+  PUMPED = "pumped"                   # pumped_quantity == quantity, waiting to be labeled
+  FULFILLED = "fulfilled"             # labeled_quantity == quantity (done!)
+  
+
+fulfillment_status_enum = Enum(FulfillmentStatus, name="fulfillmentstatus")
+
+
 class OrderBatchFulfillment(Base):
   __tablename__ = "order_batch_fulfillments"
 
@@ -733,7 +745,9 @@ class OrderBatchFulfillment(Base):
   batch_id: Mapped[uuid.UUID | None] = mapped_column(
     ForeignKey("batches.id", ondelete="SET NULL"), index=True, nullable=True
   )
-
+  status: Mapped[FulfillmentStatus] = mapped_column(
+    fulfillment_status_enum, default=FulfillmentStatus.NEEDS_MIXING, index=True, nullable=False,
+  )
   quantity: Mapped[int] = mapped_column(Integer, nullable=False)
   pumped_quantity: Mapped[int] = mapped_column(Integer, default=0, server_default=text("0"), nullable=False)
   labeled_quantity: Mapped[int] = mapped_column(Integer, default=0, server_default=text("0"), nullable=False)
