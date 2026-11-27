@@ -954,8 +954,18 @@ class PumpLog(Base):
   __tablename__ = "pump_logs"
 
   __table_args__ = (
-    CheckConstraint("ending_ml <= starting_ml AND ending_ml >= 0", name="ck_pump_log_valid_readings"),
-    CheckConstraint("bottles_pumped > 0", name="ck_pump_log_positive_bottles"),
+    # Enforce valid readings once the pump run is completed (pumped_at IS NOT NULL)
+    CheckConstraint(
+      "(pumped_at IS NULL) OR (ending_ml IS NOT NULL AND bottles_pumped IS NOT NULL AND bottles_pumped > 0 AND ending_ml <= starting_ml AND ending_ml >= 0)",
+      name="ck_pump_log_valid_readings",
+    ),
+    # Database-level guarantee: at most ONE active (pumped_at IS NULL) PumpLog per fulfillment
+    Index(
+      "uq_pump_logs_one_active_per_fulfillment",
+      "fulfillment_id",
+      unique=True,
+      postgresql_where=text("pumped_at IS NULL"),
+    ),
   )
 
   id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)
@@ -966,13 +976,15 @@ class PumpLog(Base):
   # this physical pump event stays permanently linked to the exact Batch lot pumped.
   batch_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("batches.id"), index=True)
 
-  bottles_pumped: Mapped[int] = mapped_column(Integer, nullable=False)
+  bottles_pumped: Mapped[int | None] = mapped_column(Integer, nullable=False)
   starting_ml: Mapped[Decimal] = mapped_column(Numeric(10, 2), nullable=False)
-  ending_ml: Mapped[Decimal] = mapped_column(Numeric(10, 2), nullable=False)
+  ending_ml: Mapped[Decimal | None] = mapped_column(Numeric(10, 2), nullable=False)
   expected_used_ml: Mapped[Decimal] = mapped_column(Numeric(10, 2), nullable=False)
   notes: Mapped[str | None] = mapped_column(String(255))
 
-  pumped_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+  # created_at = when operator clicked "Start Pumping"; pumped_at = when operator finished & logged ending_ml
+  created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+  pumped_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
 
   # --- RELATIONSHIPS ---
   fulfillment: Mapped["OrderBatchFulfillment"] = relationship(back_populates="pump_logs")
