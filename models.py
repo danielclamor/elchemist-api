@@ -575,7 +575,7 @@ class Order(Base):
   )
 
   id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)
-  order_number: Mapped[str] = mapped_column(String(20), unique=True, index=True)
+  order_number: Mapped[int] = mapped_column(Integer, unique=True, index=True)
   eliquid_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("eliquids.id"), index=True)
 
   # Populated ONLY when eliquid.nic_level == NicLevel.CUSTOM (e.g., 1.5, 4.5, 12.0 mg/mL)
