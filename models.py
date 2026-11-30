@@ -736,6 +736,7 @@ class OrderBatchFulfillment(Base):
   )
 
   id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)
+  fulfillment_number: Mapped[str] = mapped_column(String, unique=True, index=True)
   order_id: Mapped[uuid.UUID] = mapped_column(
     ForeignKey("orders.id", ondelete="CASCADE"), index=True
   )
