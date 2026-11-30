@@ -6,12 +6,10 @@ from typing import Annotated, TYPE_CHECKING, Optional
 from graphql import GraphQLError
 import strawberry
 from strawberry import relay
-from strawberry.scalars import JSON
 
 from models import (
   Order,
   OrderActivityLog,
-  OrderBatchFulfillment,
 )
 
 from api_graphql.types.feedback import Feedback
@@ -22,8 +20,8 @@ from api_graphql.types.enums import (
 )
 
 if TYPE_CHECKING:
+  from api_graphql.types.fulfillment import OrderBatchFulfillmentType
   from api_graphql.types.eliquid import EliquidType
-  from api_graphql.types.batch import BatchType
   
 @strawberry.type
 class OrderType(relay.Node):
@@ -64,7 +62,8 @@ class OrderType(relay.Node):
     return EliquidType.from_model(self._model.eliquid)
   
   @strawberry.field
-  def batch_fulfillments(self) -> list[OrderBatchFulfillmentType]:
+  def batch_fulfillments(self) -> list[Annotated["OrderBatchFulfillmentType", strawberry.lazy("api_graphql.types.fulfillment")]]:
+    from api_graphql.types.fulfillment import OrderBatchFulfillmentType
     return [OrderBatchFulfillmentType.from_model(f) for f in self._model.batch_fulfillments]
   
   @strawberry.field
@@ -114,39 +113,6 @@ class OrderActivityLogType(relay.Node):
       new_value=l.new_value,
       triggered_at=l.triggered_at,
     )
-    
-@strawberry.type
-class OrderBatchFulfillmentType(relay.Node):
-  id: relay.NodeID
-  quantity: int
-  pumped_quantity: int
-  labeled_quantity: int
-  created_at: datetime
-  updated_at: datetime
-  
-  _model: strawberry.Private[OrderBatchFulfillment]
-  
-  @classmethod
-  def from_model(cls, f: OrderBatchFulfillment) -> "OrderBatchFulfillment":
-    return cls(
-      id=f.id,
-      quantity=f.quantity,
-      pumped_quantity=f.pumped_quantity,
-      labeled_quantity=f.labeled_quantity,
-      created_at=f.created_at,
-      updated_at=f.updated_at,
-      _model=f,
-    )
-    
-  # --- RELATIONSHIPS ---
-  @strawberry.field
-  def order(self) -> OrderType:
-    return OrderType.from_model(self._model.order)
-  
-  @strawberry.field
-  def batch(self) -> Annotated["BatchType", strawberry.lazy("api_graphql.types.batch")] | None:
-    from api_graphql.types.batch import BatchType
-    return BatchType.from_model(self._model.batch)
 
 @strawberry.type
 class OrderStatusCountType:
