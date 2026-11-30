@@ -553,8 +553,6 @@ class OrderStatus(enum.Enum):
   FULFILLED = "fulfilled"
   IN_PROGRESS = "in_progress"
   PENDING = "pending"
-  MIXED = "mixed"
-  PUMPED = "pumped"
 
 
 order_status_enum = Enum(OrderStatus, name="orderstatus")
