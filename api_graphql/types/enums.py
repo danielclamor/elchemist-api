@@ -58,6 +58,36 @@ class ProductionOrderActivityTypeEnum(enum.Enum):
   CANCEL_ORDER = "is_canceled"
   
 @strawberry.enum
+class OrderStatusEnum(enum.Enum):
+  FULFILLED = "fulfilled"
+  IN_PROGRESS = "in_progress"
+  PENDING = "pending"
+
+@strawberry.enum
+class OrderActivityTypeEnum(enum.Enum):
+  CREATED = "created"
+  ADJUST_QUANTITY = "quantity"
+  CHANGE_STATUS = "status"
+  SWITCH_PRIORITY = "is_priority"
+  TOGGLE_ARCHIVED = "is_archived"
+  ASSIGN_MIX_SESSION = "mix_session"
+  CANCEL_ORDER = "is_canceled"
+  
+@strawberry.enum
 class MixSessionStatusEnum(enum.Enum):
   IN_PROGRESS = "in_progress"
   MIXED = "mixed"
+  
+@strawberry.enum
+class BatchStatusEnum(enum.Enum):
+  IN_PROGRESS = "in_progress"
+  MIXED = "mixed"
+  
+@strawberry.enum
+class FulfillmentStatusEnum(enum.Enum):
+  NEEDS_MIXING = "needs_mixing"
+  MIXING = "mixing"
+  READY_TO_PUMP = "ready_to_pump"
+  PUMPING = "pumping"
+  PUMPED = "pumped"
+  FULFILLED = "fulfilled"
