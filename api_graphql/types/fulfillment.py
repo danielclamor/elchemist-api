@@ -9,7 +9,7 @@ from models import OrderBatchFulfillment
 
 if TYPE_CHECKING:
   from api_graphql.types.order import OrderType
-  from api_graphql.types.order import BatchType
+  from api_graphql.types.batch import BatchType
 
 @strawberry.type
 class OrderBatchFulfillmentType(relay.Node):
