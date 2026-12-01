@@ -20,13 +20,13 @@ if TYPE_CHECKING:
 
 class BatchType(relay.Node):
   id: relay.NodeID
-  batch_number: str
+  batch_number: str | None
   formula_name_snapshot: str | None
-  target_nic_str: float
+  target_nic_str: float | None
   status: BatchStatusEnum
-  batch_volume_ml: float
-  batch_weight_g: float
-  physical_remaining_ml: float
+  batch_volume_ml: float | None
+  batch_weight_g: float | None
+  physical_remaining_ml: float | None
   is_depleted: bool
   mixed_at: datetime
   is_archived: bool
@@ -39,13 +39,13 @@ class BatchType(relay.Node):
   def from_model(cls, b: Batch) -> "BatchType":
     return cls(
       id=b.id,
-      batch_numer=b.batch_number,
+      batch_number=b.batch_number,
       formula_name_snapshot=b.formula_name_snapshot,
-      target_nic_str=float(b.target_nic_str),
+      target_nic_str=float(b.target_nic_str) if b.target_nic_str else None,
       status=b.status,
-      batch_volume_ml=float(b.batch_volume_ml),
-      batch_weight_g=float(b.batch_weight_g),
-      physical_reamining_ml=float(b.physical_remaining_ml),
+      batch_volume_ml=float(b.batch_volume_ml) if b.batch_volume_ml else None,
+      batch_weight_g=float(b.batch_weight_g) if b.batch_weight_g else None,
+      physical_remaining_ml=float(b.physical_remaining_ml) if b.physical_remaining_ml else None,
       is_depleted=b.is_depleted,
       mixed_at=b.mixed_at,
       is_archived=b.is_archived,
@@ -54,6 +54,20 @@ class BatchType(relay.Node):
       _model=b,     
     )
   
+  # --- COMPUTED INVENTORY & VOLUME HELPERS ---
+  @strawberry.field
+  def total_orders_volume_ml(self) -> float:
+    return float(self._model.total_orders_volume_ml)
+  
+  @strawberry.field
+  def unreserved_volume_ml(self) -> float:
+    return float(self._model.unreserved_volume_ml)
+
+  @strawberry.field
+  def is_available_premix(self) -> bool:
+    return self._model.is_available_premix
+  
+  # --- RELATIONSHIPS ---
   @strawberry.field
   def formula(self) -> Annotated["FormulaType", strawberry.lazy("api_graphql.types.formula")] | None:
     if self._model.formula:
@@ -70,9 +84,14 @@ class BatchType(relay.Node):
       return RecipeType.from_snapshot(m.recipe_snapshot)
     if m.formula is None:
       return None
-    from api_graphql.resolvers.recipe import build_mix_parameters, build_recipe
+    from api_graphql.resolvers.recipe import parse_mix_overrides, build_mix_parameters, build_recipe
     # params = build_mix_parameters(m.formula, float(m.batch_volume_ml or 0), m.mix_overrides) TODO: add mix_overrides later
-    params = build_mix_parameters(m.formula, float(m.batch_volume_ml or 0))
+    params = build_mix_parameters(
+      formula=m.formula, 
+      batch_volume_ml=float(m.batch_volume_ml or 0),
+      target_nic_str=float(m.target_nic_str),
+      overrides=parse_mix_overrides(m.mix_overrides),
+    )
     return build_recipe(params)
   
   @strawberry.field
