@@ -179,7 +179,7 @@ class Flavoring(Base):
   id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)
   formula_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("formulas.id", ondelete="CASCADE"), index=True)
   flavoring_option_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("flavoring_options.id"), index=True)
-  ratio: Mapped[float] = mapped_column(Numeric(7, 6))
+  ratio: Mapped[Decimal] = mapped_column(Numeric(7, 6))
   
   flavoring_option: Mapped["FlavoringOption"] = relationship()
 
@@ -223,7 +223,7 @@ class NicBase(Base):
   id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)
   formula_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("formulas.id", ondelete="CASCADE"), index=True)
   nic_base_option_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("nic_base_options.id"), index=True)
-  ratio: Mapped[float] = mapped_column(Numeric(7, 6))
+  ratio: Mapped[Decimal] = mapped_column(Numeric(7, 6))
 
   formula: Mapped["Formula"] = relationship(back_populates="nic_bases")
   nic_base_option: Mapped["NicBaseOption"] = relationship()
@@ -261,10 +261,10 @@ class Formula(Base):
   flavor_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("flavors.id"), index=True)
   is_old_mix: Mapped[bool] = mapped_column(Boolean, default=False)
 
-  target_nic_str: Mapped[float] = mapped_column(Numeric(7, 6))
-  target_vg: Mapped[float] = mapped_column(Numeric(7, 6))
-  target_pg: Mapped[float] = mapped_column(Numeric(7, 6))
-  nic_base_nic_str: Mapped[float] = mapped_column(Numeric(7, 6))
+  target_nic_str: Mapped[Decimal] = mapped_column(Numeric(7, 6))
+  target_vg: Mapped[Decimal] = mapped_column(Numeric(7, 6))
+  target_pg: Mapped[Decimal] = mapped_column(Numeric(7, 6))
+  nic_base_nic_str: Mapped[Decimal] = mapped_column(Numeric(7, 6))
 
   created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
   updated_at: Mapped[datetime] = mapped_column(
@@ -296,11 +296,11 @@ class Formula(Base):
 
   @property
   def nic_base_vg(self) -> float:
-    return sum(b.ratio for b in self.nic_bases if b.is_vg)
+    return float(sum((b.ratio for b in self.nic_bases if b.is_vg), Decimal("0")))
   
   @property
   def nic_base_pg(self) -> float:
-    return sum(b.ratio for b in self.nic_bases if not b.is_vg)
+    return float(sum((b.ratio for b in self.nic_bases if not b.is_vg), Decimal("0")))
 
   @property
   def available_premix_ml(self) -> Decimal:
