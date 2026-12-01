@@ -581,7 +581,7 @@ class Order(Base):
   # Populated ONLY when eliquid.nic_level == NicLevel.CUSTOM (e.g., 1.5, 4.5, 12.0 mg/mL)
   custom_nic_level_mg: Mapped[Decimal | None] = mapped_column(Numeric(4, 1), nullable=True)
 
-  ordered_quantity: Mapped[int | None]
+  ordered_quantity: Mapped[int]
   fulfilled_quantity: Mapped[int | None]
   status: Mapped[OrderStatus] = mapped_column(order_status_enum, default=OrderStatus.PENDING)
   is_priority: Mapped[bool] = mapped_column(Boolean, default=False)
