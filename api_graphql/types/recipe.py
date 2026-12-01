@@ -107,7 +107,6 @@ class RecipeIngredientType:
 
 @strawberry.input
 class RecipeIngredientsOverrideInput:
-  target_nic_str: Optional[float] = strawberry.UNSET
   target_pg: Optional[float] = strawberry.UNSET
   target_vg: Optional[float] = strawberry.UNSET
   flavorings: Optional[list[RecipeIngredientsFlavoringInput]] = strawberry.UNSET
