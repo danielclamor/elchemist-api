@@ -28,7 +28,7 @@ class FulfillmentType(relay.Node):
   _model: strawberry.Private[Fulfillment]
   
   @classmethod
-  def from_model(cls, f: Fulfillment) -> "Fulfillment":
+  def from_model(cls, f: Fulfillment) -> "FulfillmentType":
     return cls(
       id=f.id,
       fulfillment_number=f.fulfillment_number,
