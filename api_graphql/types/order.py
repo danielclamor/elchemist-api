@@ -29,6 +29,7 @@ class OrderType(relay.Node):
   order_number: int
   ordered_quantity: int
   fulfilled_quantity: int | None
+  custom_nic_level_mg: float | None
   status: OrderStatusEnum
   is_priority: bool
   is_overrun: bool
@@ -46,6 +47,7 @@ class OrderType(relay.Node):
       order_number=o.order_number,
       ordered_quantity=o.ordered_quantity,
       fulfilled_quantity=o.fulfilled_quantity,
+      custom_nic_level_mg=float(o.custom_nic_level_mg),
       status=OrderStatusEnum[o.status.name],
       is_priority=o.is_priority,
       is_canceled=o.is_canceled,

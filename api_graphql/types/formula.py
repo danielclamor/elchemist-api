@@ -62,10 +62,10 @@ class FormulaType(relay.Node):
       nic_type=NicTypeEnum[f.nic_type.name],
       is_pre_mix=f.is_pre_mix,
       is_old_mix=f.is_old_mix,
-      target_nic_str=f.target_nic_str,
-      target_vg=f.target_vg,
-      target_pg=f.target_pg,
-      nic_base_nic_str=f.nic_base_nic_str,
+      target_nic_str=float(f.target_nic_str),
+      target_vg=float(f.target_vg),
+      target_pg=float(f.target_pg),
+      nic_base_nic_str=float(f.nic_base_nic_str),
       created_at=f.created_at,
       updated_at=f.updated_at,
       _model=f,
@@ -225,7 +225,7 @@ class FormulaFlavoringType(relay.Node):
   def from_model(cls, f: Flavoring) -> "FormulaFlavoringType":
     return cls(
       id=f.id,
-      ratio=f.ratio,
+      ratio=float(f.ratio),
       _model=f,
     )
 
@@ -280,7 +280,7 @@ class FormulaNicBaseType(relay.Node):
   def from_model(cls, b: NicBase) -> "FormulaNicBaseType":
     return cls(
       id=b.id,
-      ratio=b.ratio,
+      ratio=float(b.ratio),
       _model=b,
     )
 
