@@ -15,6 +15,7 @@ if TYPE_CHECKING:
 @strawberry.type
 class FulfillmentType(relay.Node):
   id: relay.NodeID
+  fulfillment_number: str
   quantity: int
   pumped_quantity: int
   labeled_quantity: int
@@ -27,6 +28,7 @@ class FulfillmentType(relay.Node):
   def from_model(cls, f: Fulfillment) -> "Fulfillment":
     return cls(
       id=f.id,
+      fulfillment_number=f.fulfillment_number,
       quantity=f.quantity,
       pumped_quantity=f.pumped_quantity,
       labeled_quantity=f.labeled_quantity,
