@@ -847,6 +847,7 @@ class Batch(Base):
   status: Mapped[BatchStatus] = mapped_column(
     batch_status_enum, default=BatchStatus.IN_PROGRESS, index=True
   )
+  mix_overrides: Mapped[dict | None] = mapped_column(JSONB, nullable=True)
   recipe_snapshot: Mapped[dict | None] = mapped_column(JSONB)
 
   # Mixer's actual mixed volume & weight entered on the bench
