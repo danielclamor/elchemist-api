@@ -28,7 +28,7 @@ class OrderType(relay.Node):
   id: relay.NodeID[str]
   order_number: int
   ordered_quantity: int
-  fulfilled_quantity: int
+  fulfilled_quantity: int | None
   status: OrderStatusEnum
   is_priority: bool
   is_overrun: bool
