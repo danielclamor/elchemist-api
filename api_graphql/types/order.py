@@ -20,7 +20,7 @@ from api_graphql.types.enums import (
 )
 
 if TYPE_CHECKING:
-  from api_graphql.types.fulfillment import OrderBatchFulfillmentType
+  from api_graphql.types.fulfillment import FulfillmentType
   from api_graphql.types.eliquid import EliquidType
   
 @strawberry.type
@@ -62,9 +62,9 @@ class OrderType(relay.Node):
     return EliquidType.from_model(self._model.eliquid)
   
   @strawberry.field
-  def batch_fulfillments(self) -> list[Annotated["OrderBatchFulfillmentType", strawberry.lazy("api_graphql.types.fulfillment")]]:
-    from api_graphql.types.fulfillment import OrderBatchFulfillmentType
-    return [OrderBatchFulfillmentType.from_model(f) for f in self._model.batch_fulfillments]
+  def batch_fulfillments(self) -> list[Annotated["FulfillmentType", strawberry.lazy("api_graphql.types.fulfillment")]]:
+    from api_graphql.types.fulfillment import FulfillmentType
+    return [FulfillmentType.from_model(f) for f in self._model.batch_fulfillments]
   
   @strawberry.field
   def activity_logs(self) -> list[OrderActivityLogType]:
@@ -174,3 +174,11 @@ class OrderIdentifierInput:
       return Order.id == value.node_id
     else:
       return getattr(Order, attr) == value
+
+@strawberry.input
+class OrderCreateInput:
+  from api_graphql.types.eliquid import EliquidIdentifierInput
+  eliquid_identifier: EliquidIdentifierInput
+  order_quantity: int
+  is_priority: bool = False
+  custom_nic_level_mg: Optional[float] = None

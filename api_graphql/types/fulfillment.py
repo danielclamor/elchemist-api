@@ -5,14 +5,15 @@ import strawberry
 
 from strawberry import relay
 
-from models import OrderBatchFulfillment
+from api_graphql.types.feedback import Feedback
+from models import Fulfillment
 
 if TYPE_CHECKING:
   from api_graphql.types.order import OrderType
   from api_graphql.types.batch import BatchType
 
 @strawberry.type
-class OrderBatchFulfillmentType(relay.Node):
+class FulfillmentType(relay.Node):
   id: relay.NodeID
   quantity: int
   pumped_quantity: int
@@ -20,10 +21,10 @@ class OrderBatchFulfillmentType(relay.Node):
   created_at: datetime
   updated_at: datetime
   
-  _model: strawberry.Private[OrderBatchFulfillment]
+  _model: strawberry.Private[Fulfillment]
   
   @classmethod
-  def from_model(cls, f: OrderBatchFulfillment) -> "OrderBatchFulfillment":
+  def from_model(cls, f: Fulfillment) -> "Fulfillment":
     return cls(
       id=f.id,
       quantity=f.quantity,
@@ -44,3 +45,8 @@ class OrderBatchFulfillmentType(relay.Node):
   def batch(self) -> Annotated["BatchType", strawberry.lazy("api_graphql.types.batch")] | None:
     from api_graphql.types.batch import BatchType
     return BatchType.from_model(self._model.batch)
+  
+@strawberry.type
+class FulfillmentUpdatePayload:
+  fulfillment: FulfillmentType | None
+  feedback: Feedback

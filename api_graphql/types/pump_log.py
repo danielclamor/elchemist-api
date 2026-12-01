@@ -8,7 +8,7 @@ from api_graphql.types.feedback import Feedback
 from models import PumpLog
 
 if TYPE_CHECKING:
-  from api_graphql.types.fulfillment import OrderBatchFulfillmentType
+  from api_graphql.types.fulfillment import FulfillmentType
   from api_graphql.types.batch import BatchType
 
 @strawberry.type
@@ -38,9 +38,9 @@ class PumpLogType(relay.Node):
   
   # --- RELATIONSHIPS ---
   @strawberry.field
-  def fulfillment(self) -> Annotated["OrderBatchFulfillmentType", strawberry.lazy("api_graphql.types.fulfillment")]:
-    from api_graphql.types.fulfillment import OrderBatchFulfillmentType
-    return OrderBatchFulfillmentType.from_model(self._model.fulfillment)
+  def fulfillment(self) -> Annotated["FulfillmentType", strawberry.lazy("api_graphql.types.fulfillment")]:
+    from api_graphql.types.fulfillment import FulfillmentType
+    return FulfillmentType.from_model(self._model.fulfillment)
   
   @strawberry.field
   def batch(self) -> Annotated["BatchType", strawberry.lazy("api_graphql.types.batch")]:

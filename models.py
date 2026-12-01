@@ -598,7 +598,7 @@ class Order(Base):
   eliquid: Mapped["Eliquid"] = relationship(back_populates="orders")
 
   # 1. Production floor splits (which physical Batch / lot fulfills which bottles)
-  batch_fulfillments: Mapped[list["OrderBatchFulfillment"]] = relationship(
+  batch_fulfillments: Mapped[list["Fulfillment"]] = relationship(
     back_populates="order",
     cascade="all, delete-orphan",
     passive_deletes=True,
@@ -708,8 +708,8 @@ class FulfillmentStatus(enum.Enum):
 fulfillment_status_enum = Enum(FulfillmentStatus, name="fulfillmentstatus")
 
 
-class OrderBatchFulfillment(Base):
-  __tablename__ = "order_batch_fulfillments"
+class Fulfillment(Base):
+  __tablename__ = "fulfillments"
 
   __table_args__ = (
     CheckConstraint("quantity > 0", name="ck_fulfillment_quantity_positive"),
@@ -798,7 +798,7 @@ class OrderBatchFulfillment(Base):
 
   def __repr__(self) -> str:
     return (
-      f"<OrderBatchFulfillment order={self.order.order_number!r} "
+      f"<Fulfillment order={self.order.order_number!r} "
       f"qty={self.quantity} pumped={self.pumped_quantity} labeled={self.labeled_quantity} "
       f"stage={self.stage}>"
     )
@@ -869,7 +869,7 @@ class Batch(Base):
   # --- RELATIONSHIPS ---
   formula: Mapped["Formula | None"] = relationship(back_populates="batches")
 
-  order_fulfillments: Mapped[list["OrderBatchFulfillment"]] = relationship(
+  order_fulfillments: Mapped[list["Fulfillment"]] = relationship(
     back_populates="batch", passive_deletes=True
   )
 
@@ -969,7 +969,7 @@ class PumpLog(Base):
 
   id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)
   fulfillment_id: Mapped[uuid.UUID] = mapped_column(
-    ForeignKey("order_batch_fulfillments.id", ondelete="CASCADE"), index=True
+    ForeignKey("fulfillments.id", ondelete="CASCADE"), index=True
   )
   # Stored directly on PumpLog as well so even if a fulfillment is later reassigned,
   # this physical pump event stays permanently linked to the exact Batch lot pumped.
@@ -986,7 +986,7 @@ class PumpLog(Base):
   pumped_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
 
   # --- RELATIONSHIPS ---
-  fulfillment: Mapped["OrderBatchFulfillment"] = relationship(back_populates="pump_logs")
+  fulfillment: Mapped["Fulfillment"] = relationship(back_populates="pump_logs")
   batch: Mapped["Batch"] = relationship(back_populates="pump_logs")
 
   # --- AUDIT HELPERS ---
