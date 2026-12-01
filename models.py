@@ -627,8 +627,6 @@ class Order(Base):
 
   @property
   def order_volume_ml(self) -> int:
-    if self.ordered_quantity is None:
-      return 0
     return int(self.eliquid.bottle_size.ml * self.ordered_quantity)
 
   # --- PRODUCTION PROGRESS HELPERS ---
