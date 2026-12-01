@@ -10,6 +10,8 @@ from api_graphql.types.recipe import (
   MixParametersType,
   MixParametersFlavoringType,
   MixParametersNicBaseType,
+  RecipeIngredientsFlavoringInput,
+  RecipeIngredientsNicBaseInput,
   RecipeIngredientsOverrideInput,
   RecipeType,
   RecipeIngredientType,
@@ -29,6 +31,27 @@ PG_FLAVOR_DENSITY = 1.04865
 VG_DENSITY = 1.26130
 PG_DENSITY = 1.03730
 NIC_DENSITY = 1.00925
+
+def parse_mix_overrides(raw: dict | None) -> Optional[RecipeIngredientsOverrideInput]:
+  if not raw:
+    return None
+
+  kwargs = {}
+  if "target_pg" in raw and "target_vg" in raw:
+    kwargs["target_pg"] = raw["target_pg"]
+    kwargs["target_vg"] = raw["target_vg"]
+  if "flavorings" in raw:
+    kwargs["flavorings"] = [
+      RecipeIngredientsFlavoringInput(slug=f["slug"], ratio=f["ratio"])
+      for f in raw["flavorings"]
+    ]
+  if "nic_bases" in raw:
+    kwargs["nic_bases"] = [
+      RecipeIngredientsNicBaseInput(code=b["code"], ratio=b["ratio"])
+      for b in raw["nic_bases"]
+    ]
+
+  return RecipeIngredientsOverrideInput(**kwargs) if kwargs else None
 
 def build_mix_parameters(
   formula: Formula, 
