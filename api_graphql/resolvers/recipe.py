@@ -30,10 +30,15 @@ VG_DENSITY = 1.26130
 PG_DENSITY = 1.03730
 NIC_DENSITY = 1.00925
 
-def build_mix_parameters(formula: Formula, batch_volume_ml: float, overrides: Optional[RecipeIngredientsOverrideInput] = None) -> MixParametersType:
+def build_mix_parameters(
+  formula: Formula, 
+  batch_volume_ml: float, 
+  target_nic_str: Optional[float] = None, 
+  overrides: Optional[RecipeIngredientsOverrideInput] = None,
+) -> MixParametersType:
   mix_parameters = MixParametersType(
     batch_volume_ml=batch_volume_ml,
-    target_nic_str=float(formula.target_nic_str),
+    target_nic_str=target_nic_str if target_nic_str not in (None, strawberry.UNSET) else float(formula.target_nic_str),
     target_vg=float(formula.target_vg),
     target_pg=float(formula.target_pg),
     nic_base_nic_str=float(formula.nic_base_nic_str),
