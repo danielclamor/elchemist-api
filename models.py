@@ -618,14 +618,6 @@ class Order(Base):
     return float(self.eliquid.nic_level.mg) if self.eliquid.nic_level.mg is not None else None
 
   @property
-  def effective_target_nic_str(self) -> float | None:
-    if self.eliquid.nic_level == NicLevel.CUSTOM:
-      return float(self.custom_nic_level) / 1000.0 if self.custom_nic_level is not None else None
-    if self.eliquid.formula is not None:
-      return float(self.eliquid.formula.target_nic_str)
-    return None
-
-  @property
   def order_volume_ml(self) -> int:
     return int(self.eliquid.bottle_size.ml * self.ordered_quantity)
 
