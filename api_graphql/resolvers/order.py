@@ -1,0 +1,558 @@
+from __future__ import annotations
+
+from datetime import datetime
+from decimal import Decimal
+from typing import Optional
+
+import logging
+
+import strawberry
+from strawberry import relay
+
+from api_graphql.resolvers.fulfillment import (
+  allocate_demand_to_fulfillments, 
+  sync_fulfillment_and_order_status,
+)
+from api_graphql.resolvers.order_activity_log import create_order_activity_log
+
+logger = logging.getLogger(__name__)
+
+from sqlalchemy.orm import (
+  Session, 
+  joinedload, 
+  selectinload,
+)
+
+from sqlalchemy import (
+  insert, 
+  select, 
+  func,
+)
+
+from sqlalchemy.exc import IntegrityError, SQLAlchemyError
+
+from api_graphql.resolvers.utils import get_today
+
+from api_graphql.types.feedback import Feedback, FeedbackStatusEnum
+from models import (
+  Eliquid,
+  FulfillmentStatus,
+  Order, 
+  OrderActivityLog, 
+  OrderActivityType, 
+  Fulfillment, 
+  OrderCounter, 
+  OrderStatus,
+)
+
+from api_graphql.types.order import (
+  OrderCreateInput,
+  OrderCreatePayload, 
+  OrderDeletePayload, 
+  OrderIdentifierInput,
+  OrderType, 
+  OrderUpdatePayload,
+)
+
+def _order_load_options():
+  return (
+    joinedload(Order.eliquid).joinedload(Eliquid.formula),
+    selectinload(Order.batch_fulfillments).joinedload(Fulfillment.batch),
+    selectinload(Order.batch_fulfillments).selectinload(Fulfillment.pump_logs),
+    selectinload(Order.activity_logs),
+  )
+
+# ==========================================
+# QUERIES
+# ==========================================
+
+def _filter_orders(
+  stmt, 
+  status: Optional[OrderStatus] = None, 
+  created_from: Optional[datetime] = None, 
+  created_to: Optional[datetime] = None,
+):
+  if status is not None:
+    stmt = stmt.where(Order.status == status)
+  if created_from is not None:
+    stmt = stmt.where(Order.created_at >= created_from)
+  if created_to is not None:
+    stmt = stmt.where(Order.created_at < created_to)
+  return stmt
+
+def get_all_orders(
+  db: Session, 
+  status: Optional[OrderStatus] = None, 
+  created_from: Optional[datetime] = None, 
+  created_to: Optional[datetime] = None,
+) -> list[Order]:
+  stmt = (
+    select(Order)
+    .options(*_order_load_options())
+  )
+  stmt = _filter_orders(
+    stmt, 
+    status, 
+    created_from, 
+    created_to
+  ).order_by(Order.created_at.desc(), Order.id)
+  
+  return db.scalars(stmt).unique().all()
+
+def get_order_status_counts(db: Session, created_from: Optional[datetime] = None, created_to: Optional[datetime] = None) -> dict:
+  stmt = select(Order.status, func.count()).group_by(Order.status)
+  stmt = _filter_orders(stmt, None, created_from, created_to)
+  return {status: count for status, count in db.execute(stmt).all()}
+  
+def get_order(db: Session, identifier: OrderIdentifierInput) -> Order | None:
+  stmt = select(Order).options(*_order_load_options()).where(identifier.query_condition)
+  return db.scalar(stmt)
+
+# ==========================================
+# MUTATIONS
+# ==========================================
+
+def create_order(
+  db: Session,
+  input: OrderCreateInput,
+) -> OrderCreatePayload:
+  eliquid = db.scalar(
+    select(Eliquid).where(input.eliquid_identifier.query_condition)
+  )
+  
+  if eliquid is None:
+    return OrderCreatePayload(
+      order=None,
+      feedback=Feedback(
+        status=FeedbackStatusEnum.FAILED,
+        message=f"Eliquid {input.eliquid_identifier.provided[1]} not found",
+      ),
+    )
+  
+  if input.order_quantity <= 0:
+    return OrderCreatePayload(
+      order=None,
+      feedback=Feedback(
+        status=FeedbackStatusEnum.FAILED,
+        message=f"Order quantity must be greater than 0.",
+      ),
+    )
+  
+  is_custom = eliquid.is_custom_nic
+  has_custom_nic = input.custom_nic_level_mg not in (None, strawberry.UNSET)
+  
+  if is_custom and not has_custom_nic:
+    return OrderCreatePayload(
+      order=None,
+      feedback=Feedback(
+        status=FeedbackStatusEnum.FAILED,
+        message="Custom nicotine level (mg) is required for custom eliquid SKUs.",
+      ),
+    )
+  
+  if not is_custom and has_custom_nic:
+    return OrderCreatePayload(
+      order=None,
+      feedback=Feedback(
+        status=FeedbackStatusEnum.FAILED,
+        message="Custom nicotine level cannot be set on fixed-strength eliquid SKUs.",
+      ),
+    )
+    
+  if has_custom_nic and input.custom_nic_level_mg < 0:
+    return OrderCreatePayload(
+      order=None,
+      feedback=Feedback(
+        status=FeedbackStatusEnum.FAILED,
+        message="Custom nicotine level (mg) cannot be negative.",
+      ),
+    )
+  
+  created_at_utc = get_today("UTC")
+  
+  try: 
+    db.execute(
+      insert(OrderCounter).values(id=1, last_number=999).on_conflict_do_nothing()
+    )
+    
+    counter = db.scalar(select(OrderCounter).with_for_update())
+
+    counter.last_number += 1
+    db.flush()
+    
+    order_number = counter.last_number
+    
+    order = Order(
+      order_number=order_number,
+      eliquid_id=eliquid.id,
+      custom_nic_level_mg=Decimal(str(input.custom_nic_level_mg)) if has_custom_nic else None,
+      ordered_quantity=input.order_quantity,
+      status=OrderStatus.PENDING,
+      is_priority=input.is_priority,
+      created_at=created_at_utc,
+      updated_at=created_at_utc,
+    )
+    
+    db.add(order)
+    db.flush()
+    
+    create_order_activity_log(
+      db=db,
+      order=order,
+      type=OrderActivityType.CREATED,
+      triggered_at=created_at_utc,
+      old_value=None,
+      new_value=None,
+    )
+    
+    allocate_demand_to_fulfillments(
+      db=db,
+      order=order,
+      bottles_needed=input.order_quantity,
+    )
+  
+    db.commit()
+  except IntegrityError as e:
+    db.rollback()
+    logger.exception(f"Database error creating order. {e.orig}")
+    return OrderCreatePayload(
+      order=None,
+      feedback=Feedback(
+        status=FeedbackStatusEnum.FAILED,
+        message="Could not create order due to database error",
+      ),
+    )
+  except SQLAlchemyError as e:
+    db.rollback()
+    logger.exception(f"Database error creating order. {e.orig}")
+    return OrderCreatePayload(
+      order=None,
+      feedback=Feedback(
+        status=FeedbackStatusEnum.FAILED,
+        message="Could not create order due to a database error",
+      ),
+    )
+  
+  created_order = get_order(
+    db, 
+    OrderIdentifierInput(id=relay.GlobalID("OrderType", str(order.id))),
+  )
+  
+  return OrderCreatePayload(
+    order=OrderType.from_model(created_order),
+    feedback=Feedback(
+      status=FeedbackStatusEnum.SUCCESS,
+      message=None,
+    ),
+  )
+    
+def delete_order(
+  db: Session, 
+  identifier: OrderIdentifierInput,
+) -> OrderDeletePayload:
+  order = db.scalar(
+    select(Order).where(identifier.query_condition)
+  )
+  
+  if order is None:
+    return OrderDeletePayload(
+      deleted_order_number=None,
+      feedback=Feedback(
+        status=FeedbackStatusEnum.FAILED,
+        message=f"Order {identifier.provided[1]} not found.",
+      ),
+    )
+  
+  order_number = order.order_number
+  
+  try:
+    db.delete(order)
+    db.commit()
+  except IntegrityError as e:
+    db.rollback()
+    logger.exception(f"Database error deleting order. {e.orig}")
+    return OrderDeletePayload(
+      deleted_order_number=None,
+      feedback=Feedback(
+        status=FeedbackStatusEnum.FAILED,
+        message=f"Could not delete order due to a database error",
+      ),
+    )
+  except SQLAlchemyError as e:
+    db.rollback()
+    logger.exception(f"Database error deleting order. {e.orig}")
+    return OrderDeletePayload(
+      deleted_order_number=None,
+      feedback=Feedback(
+        status=FeedbackStatusEnum.FAILED,
+        message=f"Could not delete order due to a database error",
+      ),
+    )
+  
+  return OrderDeletePayload(
+    deleted_order_number=order_number,
+    feedback=Feedback(
+      status=FeedbackStatusEnum.SUCCESS,
+      message=None,
+    ),
+  )
+  
+def adjust_order_quantity(
+  db: Session, 
+  identifier: OrderIdentifierInput, 
+  new_quantity: int,
+) -> OrderUpdatePayload:
+  order = db.scalar(
+    select(Order)
+    .options(*_order_load_options())
+    .where(identifier.query_condition)
+    .with_for_update()
+  )
+  
+  if order is None:
+    return OrderUpdatePayload(
+      order=None,
+      feedback=Feedback(
+        status=FeedbackStatusEnum.FAILED,
+        message=f"Order {identifier.provided[1]} not found."
+      )
+    )
+  
+  if order.is_canceled:
+    return OrderUpdatePayload(
+      order=None,
+      feedback=Feedback(
+        status=FeedbackStatusEnum.FAILED,
+        message=f"Cannot edit quantity of a canceled order."
+      )
+    )
+  
+  if order.is_archived:
+    return OrderUpdatePayload(
+      order=None,
+      feedback=Feedback(
+        status=FeedbackStatusEnum.FAILED,
+        message=f"Cannot edit quantity of an archived order."
+      )
+    )
+    
+  if new_quantity <= 0:
+    return OrderUpdatePayload(
+      order=None,
+      feedback=Feedback(
+        status=FeedbackStatusEnum.FAILED,
+        message=f"Order quantity must be greater than 0.",
+      ),
+    )
+
+  already_pumped = order.total_pumped_quantity
+  if new_quantity < already_pumped:
+    return OrderUpdatePayload(
+      order=OrderType.from_model(order),
+      feedback=Feedback(
+        status=FeedbackStatusEnum.FAILED,
+        message=f"Cannot reduce quantity to {new_quantity}; {already_pumped} bottles have already been pumped.",
+      ),
+    )
+  
+  old_quantity = order.ordered_quantity
+  delta = new_quantity - old_quantity
+  if delta == 0:
+    return OrderUpdatePayload(
+      order=OrderType.from_model(order),
+      feedback=Feedback(
+        status=FeedbackStatusEnum.CANCELLED,
+        message="Order quantity unchanged.",
+      ),
+    )
+  
+  updated_at_utc = get_today("UTC")
+  
+  try: 
+    if delta > 0:
+      order.ordered_quantity = new_quantity
+      allocate_demand_to_fulfillments(
+        db=db,
+        order=order,
+        bottles_needed=delta
+      )
+    else:
+      to_remove = abs(delta)
+      removable_splits = sorted(
+        [
+          f
+          for f in order.batch_fulfillments
+          if f.remaining_to_pump > 0 and f.status != FulfillmentStatus.PUMPING
+        ],
+        key=lambda f: (
+          0
+          if f.status == FulfillmentStatus.NEEDS_MIXING
+          else (1 if f.status == FulfillmentStatus.MIXING else 2)
+        ),
+      )
+      
+      max_reducible = sum(f.remaining_to_pump for f in removable_splits)
+      if to_remove > max_reducible:
+        return OrderUpdatePayload(
+          order=None,
+          feedback=Feedback(
+            status=FeedbackStatusEnum.FAILED,
+            message="Cannot reduce quantity while a pump run is actively in progress; finish or cancel pumping first.",
+          ),
+        )
+
+      order.ordered_quantity = new_quantity
+      for split in removable_splits:
+        if to_remove <= 0:
+          break
+        can_cut = min(split.remaining_to_pump, to_remove)
+        split.quantity -= can_cut
+        to_remove -= can_cut
+
+        if split.quantity == 0:
+          order.batch_fulfillments.remove(split)
+          db.delete(split)
+        else:
+          sync_fulfillment_and_order_status(db=db, fulfillment=split)
+      if order.batch_fulfillments:
+        sync_fulfillment_and_order_status(db=db, fulfillment=order.batch_fulfillments[0])
+
+    order.updated_at = updated_at_utc
+    create_order_activity_log(
+      db=db,
+      order=order,
+      type=OrderActivityType.ADJUST_QUANTITY,
+      triggered_at=updated_at_utc,
+      old_value=str(old_quantity),
+      new_value=str(new_quantity),
+    )
+
+    db.commit()
+  except SQLAlchemyError:
+    db.rollback()
+    logger.exception("Database error adjusting order quantity")
+    return OrderUpdatePayload(
+      order=None,
+      feedback=Feedback(
+        status=FeedbackStatusEnum.FAILED,
+        message="Database error updating order quantity.",
+      ),
+    )
+  
+  updated_order = get_order(
+    db, 
+    OrderIdentifierInput(id=relay.GlobalID("OrderType", str(order.id))),
+  )
+  return OrderUpdatePayload(
+    order=OrderType.from_model(updated_order),
+    feedback=Feedback(
+      status=FeedbackStatusEnum.SUCCESS,
+      message=None,
+    )
+  )
+
+def cancel_order(
+  db: Session,
+  identifier: OrderIdentifierInput,
+) -> OrderUpdatePayload:
+  order = db.scalar(
+    select(Order)
+    .options(*_order_load_options())
+    .where(identifier.query_condition)
+    .with_for_update()
+  )
+  
+  if order is None:
+    return OrderUpdatePayload(
+      order=None,
+      feedback=Feedback(
+        status=FeedbackStatusEnum.FAILED,
+        message=f"Order {identifier.provided[1]} not found",
+      ),
+    )
+  
+  if order.is_canceled:
+    return OrderUpdatePayload(
+      order=OrderType.from_model(order),
+      feedback=Feedback(
+        status=FeedbackStatusEnum.CANCELLED,
+        message="Order is already canceled.",
+      ),
+    )
+  
+  if any(f.status == FulfillmentStatus.PUMPING for f in order.batch_fulfillments):
+    return OrderUpdatePayload(
+      order=None,
+      feedback=Feedback(
+        status=FeedbackStatusEnum.FAILED,
+        message="Cannot cancel order while a pump run is actively in progress.",
+      ),
+    )
+  
+  updated_at_utc = get_today("UTC")  
+  
+  try:
+    order.is_canceled = True
+    order.updated_at = updated_at_utc
+    create_order_activity_log(
+      db=db,
+      order=order,
+      type=OrderActivityType.CANCEL_ORDER,
+      triggered_at=updated_at_utc,
+      old_value=str(False),
+      new_value=str(True),
+    )
+
+    for split in list(order.batch_fulfillments):
+      if split.pumped_quantity == 0:
+        order.batch_fulfillments.remove(split)
+        db.delete(split)
+      elif split.pumped_quantity < split.quantity:
+        split.quantity = split.pumped_quantity
+        sync_fulfillment_and_order_status(db=db, fulfillment=split)
+
+    db.commit()
+  except SQLAlchemyError:
+    db.rollback()
+    logger.exception("Database error canceling order")
+    return OrderUpdatePayload(
+      order=None,
+      feedback=Feedback(
+        status=FeedbackStatusEnum.FAILED, 
+        message="Database error canceling order.",
+      ),
+    )
+
+  updated_order = get_order(
+    db, 
+    OrderIdentifierInput(id=relay.GlobalID("OrderType", str(order.id))),
+  )
+  return OrderUpdatePayload(
+    order=OrderType.from_model(updated_order),
+    feedback=Feedback(
+      status=FeedbackStatusEnum.SUCCESS, 
+      message=None,
+    ),
+  )
+
+def change_order_status(
+  db: Session,
+  order: Order,
+  new_status: OrderStatus
+) -> None:
+  if order.status != new_status:
+    old_status = order.status
+    order.status = new_status
+  
+    updated_at_utc = get_today("UTC")
+    
+    order.updated_at = updated_at_utc
+    
+    create_order_activity_log(
+      db=db,
+      order=order,
+      type=OrderActivityType.CHANGE_STATUS,
+      triggered_at=updated_at_utc,
+      old_value=old_status.name,
+      new_value=new_status.name,
+    )
