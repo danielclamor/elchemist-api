@@ -18,6 +18,7 @@ if TYPE_CHECKING:
   from api_graphql.types.fulfillment import FulfillmentType
   from api_graphql.types.pump_log import PumpLogType
 
+@strawberry.type
 class BatchType(relay.Node):
   id: relay.NodeID[str]
   batch_number: str | None
