@@ -18,7 +18,7 @@ if TYPE_CHECKING:
 
 @strawberry.type
 class FulfillmentType(relay.Node):
-  id: relay.NodeID
+  id: relay.NodeID[str]
   fulfillment_number: str
   status: FulfillmentStatusEnum
   quantity: int

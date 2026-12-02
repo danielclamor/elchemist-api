@@ -17,7 +17,7 @@ if TYPE_CHECKING:
 
 @strawberry.type
 class PumpLogType(relay.Node):
-  id: relay.NodeID
+  id: relay.NodeID[str]
   bottles_pumped: int | None
   starting_ml: float
   ending_ml: float | None

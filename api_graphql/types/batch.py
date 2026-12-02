@@ -19,7 +19,7 @@ if TYPE_CHECKING:
   from api_graphql.types.pump_log import PumpLogType
 
 class BatchType(relay.Node):
-  id: relay.NodeID
+  id: relay.NodeID[str]
   batch_number: str | None
   formula_name_snapshot: str | None
   target_nic_str: float | None
