@@ -13,6 +13,8 @@ from api_graphql.types.feedback import Feedback
 
 from api_graphql.types.enums import OrderStatusEnum
 
+from api_graphql.types.eliquid import EliquidIdentifierInput
+
 if TYPE_CHECKING:
   from api_graphql.types.fulfillment import FulfillmentType
   from api_graphql.types.eliquid import EliquidType
@@ -154,7 +156,6 @@ class OrderIdentifierInput:
 
 @strawberry.input
 class OrderCreateInput:
-  from api_graphql.types.eliquid import EliquidIdentifierInput
   eliquid_identifier: EliquidIdentifierInput
   order_quantity: int
   is_priority: bool = False
