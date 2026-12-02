@@ -43,7 +43,7 @@ class BatchType(relay.Node):
       batch_number=b.batch_number,
       formula_name_snapshot=b.formula_name_snapshot,
       target_nic_str=float(b.target_nic_str) if b.target_nic_str is not None else None,
-      status=b.status,
+      status=BatchStatusEnum[b.status.name],
       batch_volume_ml=float(b.batch_volume_ml) if b.batch_volume_ml is not None else None,
       batch_weight_g=float(b.batch_weight_g) if b.batch_weight_g is not None else None,
       physical_remaining_ml=float(b.physical_remaining_ml) if b.physical_remaining_ml is not None else None,
