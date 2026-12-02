@@ -661,7 +661,7 @@ class OrderActivityType(enum.Enum):
   CHANGE_STATUS = "status"
   SWITCH_PRIORITY = "is_priority"
   TOGGLE_ARCHIVED = "is_archived"
-  CANCEL_ORDER = "is_canceled"
+  TOGGLE_CANCELED = "is_canceled"
 
 
 order_activity_type_enum = Enum(OrderActivityType, name="orderactivitytype")

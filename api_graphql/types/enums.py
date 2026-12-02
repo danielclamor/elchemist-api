@@ -70,8 +70,7 @@ class OrderActivityTypeEnum(enum.Enum):
   CHANGE_STATUS = "status"
   SWITCH_PRIORITY = "is_priority"
   TOGGLE_ARCHIVED = "is_archived"
-  ASSIGN_MIX_SESSION = "mix_session"
-  CANCEL_ORDER = "is_canceled"
+  TOGGLE_CANCELED = "is_canceled"
   
 @strawberry.enum
 class MixSessionStatusEnum(enum.Enum):
