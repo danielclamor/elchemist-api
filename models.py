@@ -614,7 +614,7 @@ class Order(Base):
   @property
   def effective_nic_level_mg(self) -> float | None:
     if self.eliquid.nic_level == NicLevel.CUSTOM:
-      return float(self.custom_nic_level) if self.custom_nic_level is not None else None
+      return float(self.custom_nic_level_mg) if self.custom_nic_level_mg is not None else None
     return float(self.eliquid.nic_level.mg) if self.eliquid.nic_level.mg is not None else None
 
   @property
@@ -752,10 +752,14 @@ class Fulfillment(Base):
   pump_logs: Mapped[list["PumpLog"]] = relationship(
     back_populates="fulfillment",
     cascade="all, delete-orphan",
-    order_by=lambda: (PumpLog.pumped_at, PumpLog.id),
+    order_by=lambda: (PumpLog.created_at, PumpLog.id),
   )
 
   # --- COMPUTED HELPERS ---
+  @property
+  def active_pump_log(self) -> PumpLog | None:
+    return next((pl for pl in self.pump_logs if pl.pumped_at is None), None)
+  
   @property
   def remaining_to_pump(self) -> int:
     return max(self.quantity - self.pumped_quantity, 0)
@@ -966,10 +970,10 @@ class PumpLog(Base):
   # this physical pump event stays permanently linked to the exact Batch lot pumped.
   batch_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("batches.id"), index=True)
 
-  bottles_pumped: Mapped[int | None] = mapped_column(Integer, nullable=False)
+  bottles_pumped: Mapped[int | None] = mapped_column(Integer, nullable=True)
   starting_ml: Mapped[Decimal] = mapped_column(Numeric(10, 2), nullable=False)
-  ending_ml: Mapped[Decimal | None] = mapped_column(Numeric(10, 2), nullable=False)
-  expected_used_ml: Mapped[Decimal] = mapped_column(Numeric(10, 2), nullable=False)
+  ending_ml: Mapped[Decimal | None] = mapped_column(Numeric(10, 2), nullable=True)
+  expected_used_ml: Mapped[Decimal | None] = mapped_column(Numeric(10, 2), nullable=True)
   notes: Mapped[str | None] = mapped_column(String(255))
 
   # created_at = when operator clicked "Start Pumping"; pumped_at = when operator finished & logged ending_ml
@@ -982,12 +986,16 @@ class PumpLog(Base):
 
   # --- AUDIT HELPERS ---
   @property
-  def actual_used_ml(self) -> Decimal:
+  def actual_used_ml(self) -> Decimal | None:
+    if self.ending_ml is None:
+      return None
     return self.starting_ml - self.ending_ml
 
   @property
-  def variance_ml(self) -> Decimal:
+  def variance_ml(self) -> Decimal | None:
     """Positive = overfill/line loss; Negative = jug had more liquid than nominal bottle volume."""
+    if self.actual_used_ml is None or self.expected_used_ml is None:
+      return None
     return self.actual_used_ml - self.expected_used_ml
 
   def __repr__(self) -> str:
