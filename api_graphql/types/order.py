@@ -7,21 +7,16 @@ from graphql import GraphQLError
 import strawberry
 from strawberry import relay
 
-from models import (
-  Order,
-  OrderActivityLog,
-)
+from models import Order
 
 from api_graphql.types.feedback import Feedback
 
-from api_graphql.types.enums import (
-  OrderActivityTypeEnum,
-  OrderStatusEnum,
-)
+from api_graphql.types.enums import OrderStatusEnum
 
 if TYPE_CHECKING:
   from api_graphql.types.fulfillment import FulfillmentType
   from api_graphql.types.eliquid import EliquidType
+  from api_graphql.types.order_activity_log import OrderActivityLogType
   
 @strawberry.type
 class OrderType(relay.Node):
@@ -70,7 +65,8 @@ class OrderType(relay.Node):
     return [FulfillmentType.from_model(f) for f in self._model.batch_fulfillments]
   
   @strawberry.field
-  def activity_logs(self) -> list[OrderActivityLogType]:
+  def activity_logs(self) -> list[Annotated["OrderActivityLogType", strawberry.lazy("api_graphql.types.order_activity_log")]]:
+    from api_graphql.types.order_activity_log import OrderActivityLogType
     return [OrderActivityLogType.from_model(l) for l in self._model.activity_logs]
   
   # --- NICOTINE & VOLUME HELPERS ---
@@ -94,24 +90,6 @@ class OrderType(relay.Node):
   @strawberry.field
   def unmixed_quantity(self) -> int:
     return self._model.unmixed_quantity
-
-@strawberry.type
-class OrderActivityLogType(relay.Node):
-  id: relay.NodeID[str]
-  type: OrderActivityTypeEnum
-  old_value: Optional[str] = None
-  new_value: Optional[str] = None
-  triggered_at: datetime
-
-  @classmethod
-  def from_model(cls, l: OrderActivityLog) -> "OrderActivityLogType":
-    return cls(
-      id=l.id,
-      type=OrderActivityTypeEnum[l.type.name],
-      old_value=l.old_value,
-      new_value=l.new_value,
-      triggered_at=l.triggered_at,
-    )
 
 @strawberry.type
 class OrderStatusCountType:
