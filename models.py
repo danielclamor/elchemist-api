@@ -954,7 +954,7 @@ class PumpLog(Base):
   __table_args__ = (
     # Enforce valid readings once the pump run is completed (pumped_at IS NOT NULL)
     CheckConstraint(
-      "(pumped_at IS NULL) OR (ending_ml IS NOT NULL AND bottles_pumped IS NOT NULL AND bottles_pumped > 0 AND ending_ml <= starting_ml AND ending_ml >= 0)",
+      "(pumped_at IS NULL) OR (ending_ml IS NOT NULL AND bottles_pumped IS NOT NULL AND bottles_pumped >= 0 AND ending_ml <= starting_ml AND ending_ml >= 0)",
       name="ck_pump_log_valid_readings",
     ),
     # Database-level guarantee: at most ONE active (pumped_at IS NULL) PumpLog per fulfillment
