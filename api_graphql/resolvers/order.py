@@ -69,11 +69,14 @@ def _order_load_options():
 def _filter_orders(
   stmt, 
   status: Optional[OrderStatus] = None, 
+  include_archived: Optional[bool] = False,
   created_from: Optional[datetime] = None, 
   created_to: Optional[datetime] = None,
 ):
   if status is not None:
     stmt = stmt.where(Order.status == status)
+  if not include_archived:
+    stmt = stmt.where(Order.is_archived.is_(False))
   if created_from is not None:
     stmt = stmt.where(Order.created_at >= created_from)
   if created_to is not None:
@@ -83,6 +86,7 @@ def _filter_orders(
 def get_all_orders(
   db: Session, 
   status: Optional[OrderStatus] = None, 
+  include_archived: Optional[bool] = False,
   created_from: Optional[datetime] = None, 
   created_to: Optional[datetime] = None,
 ) -> list[Order]:
@@ -92,16 +96,21 @@ def get_all_orders(
   )
   stmt = _filter_orders(
     stmt, 
-    status, 
-    created_from, 
-    created_to
+    status=status, 
+    include_archived=include_archived,
+    created_from=created_from, 
+    created_to=created_to
   ).order_by(Order.created_at.desc(), Order.id)
   
   return db.scalars(stmt).unique().all()
 
-def get_order_status_counts(db: Session, created_from: Optional[datetime] = None, created_to: Optional[datetime] = None) -> dict:
+def get_order_status_counts(
+  db: Session,
+  created_from: Optional[datetime] = None,
+  created_to: Optional[datetime] = None,
+) -> dict:
   stmt = select(Order.status, func.count()).group_by(Order.status)
-  stmt = _filter_orders(stmt, None, created_from, created_to)
+  stmt = _filter_orders(stmt, created_from=created_from, created_to=created_to)
   return {status: count for status, count in db.execute(stmt).all()}
   
 def get_order(db: Session, identifier: OrderIdentifierInput) -> Order | None:
@@ -335,7 +344,25 @@ def adjust_order_quantity(
         message=f"Cannot edit quantity of an archived order."
       )
     )
-    
+
+  if order.status == OrderStatus.FULFILLED:
+    return OrderUpdatePayload(
+      order=None,
+      feedback=Feedback(
+        status=FeedbackStatusEnum.FAILED,
+        message="Cannot edit quantity of a fulfilled order.",
+      ),
+    )    
+  
+  # if order.total_labeled_quantity > 0:
+  #   return OrderUpdatePayload(
+  #     order=None,
+  #     feedback=Feedback(
+  #       status=FeedbackStatusEnum.FAILED,
+  #       message=f"Cannot edit quantity once bottles have already been labeled ({order.total_labeled_quantity} labeled).",
+  #     ),
+  #   )
+
   if new_quantity <= 0:
     return OrderUpdatePayload(
       order=None,
@@ -450,6 +477,51 @@ def adjust_order_quantity(
       message=None,
     )
   )
+  
+
+def change_order_status(
+  db: Session,
+  order: Order,
+  new_status: OrderStatus
+) -> None:
+  if order.status != new_status:
+    old_status = order.status
+    order.status = new_status
+  
+    updated_at_utc = get_today("UTC")
+    
+    order.updated_at = updated_at_utc
+    
+    create_order_activity_log(
+      db=db,
+      order=order,
+      type=OrderActivityType.CHANGE_STATUS,
+      triggered_at=updated_at_utc,
+      old_value=old_status.name,
+      new_value=new_status.name,
+    )
+
+
+def toggle_order_canceled(
+  db: Session,
+  order: Order,
+  is_canceled: bool,
+) -> None:
+  if order.is_canceled != is_canceled:
+    old_value = order.is_canceled
+    order.is_canceled = is_canceled
+    updated_at_utc = get_today("UTC")
+    order.updated_at = updated_at_utc
+    
+    create_order_activity_log(
+      db=db,
+      order=order,
+      type=OrderActivityType.TOGGLE_CANCELED,
+      triggered_at=updated_at_utc,
+      old_value=str(old_value),
+      new_value=str(is_canceled),
+    )
+
 
 def cancel_order(
   db: Session,
@@ -489,20 +561,9 @@ def cancel_order(
       ),
     )
   
-  updated_at_utc = get_today("UTC")  
-  
   try:
-    order.is_canceled = True
-    order.updated_at = updated_at_utc
-    create_order_activity_log(
-      db=db,
-      order=order,
-      type=OrderActivityType.CANCEL_ORDER,
-      triggered_at=updated_at_utc,
-      old_value=str(False),
-      new_value=str(True),
-    )
-
+    toggle_order_canceled(db=db, order=order, is_canceled=True)
+    toggle_order_archived(db=db, order=order, is_archived=True)
     for split in list(order.batch_fulfillments):
       if split.pumped_quantity == 0:
         order.batch_fulfillments.remove(split)
@@ -534,25 +595,235 @@ def cancel_order(
       message=None,
     ),
   )
+  
 
-def change_order_status(
+def uncancel_order(
+  db: Session,
+  identifier: OrderIdentifierInput,
+) -> OrderUpdatePayload:
+  order = db.scalar(
+    select(Order)
+    .options(*_order_load_options())
+    .where(identifier.query_condition)
+    .with_for_update()
+  )
+
+  if order is None:
+    return OrderUpdatePayload(
+      order=None,
+      feedback=Feedback(
+        status=FeedbackStatusEnum.FAILED,
+        message=f"Order {identifier.provided[1]} not found.",
+      ),
+    )
+
+  if not order.is_canceled:
+    return OrderUpdatePayload(
+      order=OrderType.from_model(order),
+      feedback=Feedback(
+        status=FeedbackStatusEnum.CANCELLED,
+        message="Order is not canceled.",
+      ),
+    )
+
+  # if order.is_archived:
+  #   return OrderUpdatePayload(
+  #     order=None,
+  #     feedback=Feedback(
+  #       status=FeedbackStatusEnum.FAILED,
+  #       message="Cannot uncancel an archived order; unarchive it first.",
+  #     ),
+  #   )
+
+  if not order.eliquid.is_custom_nic and order.eliquid.formula_id is None:
+    return OrderUpdatePayload(
+      order=None,
+      feedback=Feedback(
+        status=FeedbackStatusEnum.FAILED,
+        message="Cannot uncancel order: eliquid no longer has a formula assigned.",
+      ),
+    )
+
+  already_pumped = order.total_pumped_quantity
+  remaining_needed = max((order.ordered_quantity or 0) - already_pumped, 0)
+
+  try:
+    if order.is_archived:
+      toggle_order_archived(db=db, order=order, is_archived=False)
+    toggle_order_canceled(db=db, order=order, is_canceled=False)
+
+    if remaining_needed > 0:
+      allocate_demand_to_fulfillments(
+        db=db,
+        order=order,
+        bottles_needed=remaining_needed,
+      )
+    elif order.batch_fulfillments:
+      sync_fulfillment_and_order_status(
+        db=db,
+        fulfillment=order.batch_fulfillments[0],
+      )
+
+    db.commit()
+  except SQLAlchemyError:
+    db.rollback()
+    logger.exception("Database error uncanceling order")
+    return OrderUpdatePayload(
+      order=None,
+      feedback=Feedback(
+        status=FeedbackStatusEnum.FAILED,
+        message="Database error uncanceling order.",
+      ),
+    )
+
+  updated_order = get_order(
+    db,
+    OrderIdentifierInput(id=relay.GlobalID("OrderType", str(order.id))),
+  )
+  return OrderUpdatePayload(
+    order=OrderType.from_model(updated_order),
+    feedback=Feedback(
+      status=FeedbackStatusEnum.SUCCESS,
+      message=f"Order #{order.order_number} restored.",
+    ),
+  )
+
+def toggle_order_archived(
   db: Session,
   order: Order,
-  new_status: OrderStatus
+  is_archived: bool,
 ) -> None:
-  if order.status != new_status:
-    old_status = order.status
-    order.status = new_status
-  
+  if order.is_archived != is_archived:
+    old_value = order.is_archived
+    order.is_archived = is_archived
     updated_at_utc = get_today("UTC")
-    
     order.updated_at = updated_at_utc
-    
+
     create_order_activity_log(
       db=db,
       order=order,
-      type=OrderActivityType.CHANGE_STATUS,
+      type=OrderActivityType.TOGGLE_ARCHIVED,
       triggered_at=updated_at_utc,
-      old_value=old_status.name,
-      new_value=new_status.name,
+      old_value=str(old_value),
+      new_value=str(is_archived),
     )
+
+def archive_order(
+  db: Session,
+  identifier: OrderIdentifierInput,
+) -> OrderUpdatePayload:
+  order = db.scalar(
+    select(Order)
+    .options(*_order_load_options())
+    .where(identifier.query_condition)
+    .with_for_update()
+  )
+
+  if order is None:
+    return OrderUpdatePayload(
+      order=None,
+      feedback=Feedback(
+        status=FeedbackStatusEnum.FAILED,
+        message=f"Order {identifier.provided[1]} not found.",
+      ),
+    )
+
+  if order.status != OrderStatus.FULFILLED and not order.is_canceled:
+    return OrderUpdatePayload(
+      order=None,
+      feedback=Feedback(
+        status=FeedbackStatusEnum.FAILED,
+        message="Only fulfilled or canceled orders can be archived.",
+      ),
+    )
+
+  if order.is_archived:
+    return OrderUpdatePayload(
+      order=OrderType.from_model(order),
+      feedback=Feedback(
+        status=FeedbackStatusEnum.CANCELLED,
+        message=f"Order is already archived.",
+      ),
+    )
+
+  try:
+    toggle_order_archived(db=db, order=order, is_archived=True)
+    db.commit()
+  except SQLAlchemyError:
+    db.rollback()
+    logger.exception("Database error archiving order")
+    return OrderUpdatePayload(
+      order=None,
+      feedback=Feedback(
+        status=FeedbackStatusEnum.FAILED,
+        message="Database error archiving order.",
+      ),
+    )
+
+  updated_order = get_order(
+    db,
+    OrderIdentifierInput(id=relay.GlobalID("OrderType", str(order.id))),
+  )
+  return OrderUpdatePayload(
+    order=OrderType.from_model(updated_order),
+    feedback=Feedback(
+      status=FeedbackStatusEnum.SUCCESS,
+      message=None,
+    ),
+  )
+
+
+def unarchive_order(
+  db: Session,
+  identifier: OrderIdentifierInput,
+) -> OrderUpdatePayload:
+  order = db.scalar(
+    select(Order)
+    .options(*_order_load_options())
+    .where(identifier.query_condition)
+    .with_for_update()
+  )
+
+  if order is None:
+    return OrderUpdatePayload(
+      order=None,
+      feedback=Feedback(
+        status=FeedbackStatusEnum.FAILED,
+        message=f"Order {identifier.provided[1]} not found.",
+      ),
+    )
+
+  if not order.is_archived:
+    return OrderUpdatePayload(
+      order=OrderType.from_model(order),
+      feedback=Feedback(
+        status=FeedbackStatusEnum.CANCELLED,
+        message=f"Order is already unarchived.",
+      ),
+    )
+
+  try:
+    toggle_order_archived(db=db, order=order, is_archived=False)
+    db.commit()
+  except SQLAlchemyError:
+    db.rollback()
+    logger.exception("Database error unarchiving order")
+    return OrderUpdatePayload(
+      order=None,
+      feedback=Feedback(
+        status=FeedbackStatusEnum.FAILED,
+        message="Database error unarchiving order.",
+      ),
+    )
+
+  updated_order = get_order(
+    db,
+    OrderIdentifierInput(id=relay.GlobalID("OrderType", str(order.id))),
+  )
+  return OrderUpdatePayload(
+    order=OrderType.from_model(updated_order),
+    feedback=Feedback(
+      status=FeedbackStatusEnum.SUCCESS,
+      message=None,
+    ),
+  )

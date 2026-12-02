@@ -154,9 +154,7 @@ def sync_fulfillment_and_order_status(
   if order.status != new_status:
     old_status = order.status
     order.status = new_status
-  
     updated_at_utc = get_today("UTC")
-    
     order.updated_at = updated_at_utc
     
     create_order_activity_log(
@@ -167,6 +165,20 @@ def sync_fulfillment_and_order_status(
       old_value=old_status.name,
       new_value=new_status.name,
     )
+    
+    if new_status == OrderStatus.FULFILLED and not order.is_archived:
+      order.is_archived = True
+      updated_at_utc = get_today("UTC")
+      order.updated_at = updated_at_utc
+      
+      create_order_activity_log(
+        db=db,
+        order=order,
+        type=OrderActivityType.TOGGLE_ARCHIVED,
+        triggered_at=updated_at_utc,
+        old_value=str(False),
+        new_value=str(True),
+      )
 
 
 def allocate_demand_to_fulfillments(
