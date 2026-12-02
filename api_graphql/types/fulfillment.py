@@ -8,6 +8,7 @@ import strawberry
 
 from strawberry import relay
 
+from api_graphql.types.enums import FulfillmentStatusEnum
 from api_graphql.types.feedback import Feedback
 from models import Fulfillment
 
@@ -19,6 +20,7 @@ if TYPE_CHECKING:
 class FulfillmentType(relay.Node):
   id: relay.NodeID
   fulfillment_number: str
+  status: FulfillmentStatusEnum
   quantity: int
   pumped_quantity: int
   labeled_quantity: int
@@ -32,6 +34,7 @@ class FulfillmentType(relay.Node):
     return cls(
       id=f.id,
       fulfillment_number=f.fulfillment_number,
+      status=FulfillmentStatusEnum[f.status.name],
       quantity=f.quantity,
       pumped_quantity=f.pumped_quantity,
       labeled_quantity=f.labeled_quantity,
@@ -49,7 +52,7 @@ class FulfillmentType(relay.Node):
   @strawberry.field
   def batch(self) -> Annotated["BatchType", strawberry.lazy("api_graphql.types.batch")] | None:
     from api_graphql.types.batch import BatchType
-    return BatchType.from_model(self._model.batch)
+    return BatchType.from_model(self._model.batch) if self._model.batch is not None else None
   
 @strawberry.type
 class FulfillmentUpdatePayload:

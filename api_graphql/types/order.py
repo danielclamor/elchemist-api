@@ -47,9 +47,10 @@ class OrderType(relay.Node):
       order_number=o.order_number,
       ordered_quantity=o.ordered_quantity,
       fulfilled_quantity=o.fulfilled_quantity,
-      custom_nic_level_mg=float(o.custom_nic_level_mg),
+      custom_nic_level_mg=float(o.custom_nic_level_mg) if o.custom_nic_level_mg is not None else None,
       status=OrderStatusEnum[o.status.name],
       is_priority=o.is_priority,
+      is_overrun=o.is_overrun,
       is_canceled=o.is_canceled,
       is_archived=o.is_archived,
       created_at=o.created_at,
@@ -78,10 +79,6 @@ class OrderType(relay.Node):
     return self._model.effective_nic_level_mg
   
   @strawberry.field
-  def effective_target_nic_str(self) -> float | None:
-    return self._model.effective_target_nic_str
-  
-  @strawberry.field
   def order_volume_ml(self) -> int:
     return self._model.order_volume_ml
   
@@ -95,7 +92,7 @@ class OrderType(relay.Node):
     return self._model.total_labeled_quantity
   
   @strawberry.field
-  def umixed_quantity(self) -> int:
+  def unmixed_quantity(self) -> int:
     return self._model.unmixed_quantity
 
 @strawberry.type
@@ -128,7 +125,7 @@ class OrderCreatePayload:
 
 @strawberry.type
 class OrderDeletePayload:
-  deleted_order_number: str | None
+  deleted_order_number: int | None
   feedback: Feedback
   
 @strawberry.type
@@ -139,7 +136,7 @@ class OrderUpdatePayload:
 @strawberry.input
 class OrderIdentifierInput:
   id: Optional[relay.GlobalID] = strawberry.UNSET
-  order_number: Optional[str] = strawberry.UNSET
+  order_number: Optional[int] = strawberry.UNSET
   
   def __post_init__(self):
     if any(v is None for v in vars(self).values()):

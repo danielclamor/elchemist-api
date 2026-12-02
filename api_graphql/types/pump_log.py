@@ -110,4 +110,4 @@ class PumpLogIdentifierInput:
     if attr == "id":
       return PumpLog.id == value.node_id
     else:
-      return getattr(PumpLog) == value 
+      return getattr(PumpLog, attr) == value 

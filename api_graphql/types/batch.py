@@ -28,7 +28,7 @@ class BatchType(relay.Node):
   batch_weight_g: float | None
   physical_remaining_ml: float | None
   is_depleted: bool
-  mixed_at: datetime
+  mixed_at: datetime | None
   is_archived: bool
   created_at: datetime
   updated_at: datetime
@@ -41,11 +41,11 @@ class BatchType(relay.Node):
       id=b.id,
       batch_number=b.batch_number,
       formula_name_snapshot=b.formula_name_snapshot,
-      target_nic_str=float(b.target_nic_str) if b.target_nic_str else None,
+      target_nic_str=float(b.target_nic_str) if b.target_nic_str is not None else None,
       status=b.status,
-      batch_volume_ml=float(b.batch_volume_ml) if b.batch_volume_ml else None,
-      batch_weight_g=float(b.batch_weight_g) if b.batch_weight_g else None,
-      physical_remaining_ml=float(b.physical_remaining_ml) if b.physical_remaining_ml else None,
+      batch_volume_ml=float(b.batch_volume_ml) if b.batch_volume_ml is not None else None,
+      batch_weight_g=float(b.batch_weight_g) if b.batch_weight_g is not None else None,
+      physical_remaining_ml=float(b.physical_remaining_ml) if b.physical_remaining_ml is not None else None,
       is_depleted=b.is_depleted,
       mixed_at=b.mixed_at,
       is_archived=b.is_archived,
@@ -89,7 +89,7 @@ class BatchType(relay.Node):
     params = build_mix_parameters(
       formula=m.formula, 
       batch_volume_ml=float(m.batch_volume_ml or 0),
-      target_nic_str=float(m.target_nic_str),
+      target_nic_str=float(m.target_nic_str) if m.target_nic_str is not None else None,
       overrides=parse_mix_overrides(m.mix_overrides),
     )
     return build_recipe(params)
@@ -158,4 +158,4 @@ class BatchIdentifierInput:
     if attr == "id":
       return Batch.id == value.node_id
     else:
-      return getattr(Batch) == value 
+      return getattr(Batch, attr) == value 
