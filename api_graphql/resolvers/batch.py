@@ -556,7 +556,7 @@ def change_batch_status(batch: Batch, new_status: BatchStatus) -> None:
 
 def mark_batch_mixed(
   db: Session,
-  identifer: BatchIdentifierInput,
+  identifier: BatchIdentifierInput,
 ) -> BatchUpdatePayload:
   batch = db.scalar(
     select(Batch)
@@ -566,7 +566,7 @@ def mark_batch_mixed(
       .joinedload(Fulfillment.order)
       .selectinload(Order.batch_fulfillments),
     )
-    .where(identifer.query_condition)
+    .where(identifier.query_condition)
     .with_for_update()
   )
   
@@ -575,7 +575,7 @@ def mark_batch_mixed(
       batch=None,
       feedback=Feedback(
         status=FeedbackStatusEnum.FAILED,
-        message=f"Batch {identifer.provided[1]} not found.",
+        message=f"Batch {identifier.provided[1]} not found.",
       ),
     )
   
