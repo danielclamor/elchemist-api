@@ -16,8 +16,10 @@ from sqlalchemy.orm import Session, joinedload, selectinload
 from api_graphql.resolvers.fulfillment import (
   allocate_demand_to_fulfillments,
   next_fulfillment_number,
+  release_demand_from_fulfillments,
   sync_fulfillment_and_order_status,
 )
+from api_graphql.resolvers.utils import get_today
 from api_graphql.types.feedback import Feedback, FeedbackStatusEnum
 from api_graphql.types.pump_log import (
   PumpLogCreatePayload,
@@ -331,7 +333,7 @@ def complete_pump_run(
     pump_log.ending_ml = end_decimal
     pump_log.bottles_pumped = bottles_pumped
     pump_log.expected_used_ml = Decimal(order.eliquid.bottle_size.ml) * Decimal(bottles_pumped)
-    pump_log.pumped_at = datetime.now(timezone.utc)
+    pump_log.pumped_at = get_today("UTC")
     if notes not in (None, strawberry.UNSET):
       pump_log.notes = notes
 
@@ -355,6 +357,16 @@ def complete_pump_run(
       )
 
     sync_fulfillment_and_order_status(db=db, fulfillment=fulfillment)
+
+    # 4. Release any excess unpumped demand on other splits if physical stock dropped below reserved volume
+    target_ml = Decimal("0") if batch.is_depleted else batch.physical_remaining_ml
+    if target_ml < batch.reserved_volume_ml:
+      release_demand_from_fulfillments(
+        db=db,
+        batch=batch,
+        target_remaining_ml=target_ml,
+      )
+
     db.commit()
   except SQLAlchemyError:
     db.rollback()

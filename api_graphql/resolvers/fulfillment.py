@@ -285,6 +285,58 @@ def allocate_demand_to_fulfillments(
   return created_or_updated
 
 
+def release_demand_from_fulfillments(
+  db: Session,
+  batch: Batch,
+  target_remaining_ml: Decimal,
+) -> None:
+  """Releases unpumped fulfillment bottles until reserved_volume_ml <= target_remaining_ml."""
+  active_splits = sorted(
+    [
+      f
+      for f in batch.order_fulfillments
+      if not f.order.is_canceled and f.remaining_to_pump > 0
+    ],
+    key=lambda f: (
+      1 if f.order.is_priority else 0,
+      f.created_at,
+    ),
+    reverse=True,
+  )
+
+  for f in active_splits:
+    excess_ml = batch.reserved_volume_ml - target_remaining_ml
+    if excess_ml <= 0:
+      break
+
+    bottle_ml = Decimal(f.eliquid_bottle_size_ml)
+    if bottle_ml <= 0:
+      continue
+
+    bottles_to_release = min(
+      f.remaining_to_pump,
+      int((excess_ml + bottle_ml - Decimal("0.0001")) // bottle_ml),
+    )
+    if bottles_to_release <= 0:
+      continue
+
+    order = f.order
+    if bottles_to_release == f.quantity and f.pumped_quantity == 0:
+      order.batch_fulfillments.remove(f)
+      batch.order_fulfillments.remove(f)
+      db.delete(f)
+      db.flush()
+    else:
+      f.quantity -= bottles_to_release
+      sync_fulfillment_and_order_status(db=db, fulfillment=f)
+
+    allocate_demand_to_fulfillments(
+      db=db,
+      order=order,
+      bottles_needed=bottles_to_release,
+    )
+
+
 def mark_fulfillment_labeled(
   db: Session,
   identifier: FulfillmentIdentifierInput,

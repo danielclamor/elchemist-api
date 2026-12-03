@@ -15,7 +15,7 @@ from sqlalchemy.dialects.postgresql import insert
 import strawberry
 from strawberry import relay
 
-from api_graphql.resolvers.fulfillment import sync_fulfillment_and_order_status
+from api_graphql.resolvers.fulfillment import allocate_demand_to_fulfillments, release_demand_from_fulfillments, sync_fulfillment_and_order_status
 from api_graphql.resolvers.recipe import build_mix_parameters, build_recipe, parse_mix_overrides
 from api_graphql.resolvers.utils import convert_strawberry_input_to_dict, get_today
 from api_graphql.types.batch import (
@@ -779,7 +779,7 @@ def delete_batch(
       message="In-progress Batch canceled and items returned to mixing queue.",
     )
   )
-  
+
   
 def adjust_batch_remaining_ml(
   db: Session,
@@ -830,6 +830,9 @@ def adjust_batch_remaining_ml(
     else:
       batch.is_depleted = True
       batch.is_archived = True
+
+    if new_vol < batch.reserved_volume_ml:
+      release_demand_from_fulfillments(db=db, batch=batch, target_remaining_ml=new_vol)
 
     db.commit()
   except SQLAlchemyError:
