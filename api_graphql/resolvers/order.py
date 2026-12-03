@@ -829,7 +829,7 @@ def unarchive_order(
   )
 
 
-def reallocate_order_fulfillments(
+def reallocate_order_demand(
   db: Session,
   identifier: OrderIdentifierInput,
 ) -> OrderUpdatePayload:
