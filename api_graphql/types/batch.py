@@ -71,11 +71,8 @@ class BatchType(relay.Node):
   # --- RELATIONSHIPS ---
   @strawberry.field
   def formula(self) -> Annotated["FormulaType", strawberry.lazy("api_graphql.types.formula")] | None:
-    if self._model.formula:
-      from api_graphql.types.formula import FormulaType
-      return FormulaType.from_model(self._model.formula)
-    
-    return None
+    from api_graphql.types.formula import FormulaType
+    return FormulaType.from_model(self._model.formula) if self._model.formula is not None else None
   
   @strawberry.field
   def recipe(self) -> Annotated["RecipeType", strawberry.lazy("api_graphql.types.recipe")] | None:

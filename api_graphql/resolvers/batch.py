@@ -5,6 +5,7 @@ from decimal import Decimal
 
 import logging
 
+import uuid
 from zoneinfo import ZoneInfo
 
 from typing import Optional, TYPE_CHECKING
@@ -110,10 +111,7 @@ def get_all_batches(
   stmt = (
     select(Batch)
     .outerjoin(Batch.formula)
-    .options(
-      *_batch_load_options(),
-      contains_eager(Batch.formula),
-    )
+    .options(*_batch_load_options())
     .order_by(
       case(
         (Batch.status != BatchStatus.IN_PROGRESS, 1),
@@ -556,8 +554,10 @@ def change_batch_status(batch: Batch, new_status: BatchStatus) -> None:
 
 def mark_batch_mixed(
   db: Session,
-  identifier: BatchIdentifierInput,
+  id: relay.NodeID,
 ) -> BatchUpdatePayload:
+  id = id.node_id
+  
   batch = db.scalar(
     select(Batch)
     .options(
@@ -566,7 +566,7 @@ def mark_batch_mixed(
       .joinedload(Fulfillment.order)
       .selectinload(Order.batch_fulfillments),
     )
-    .where(identifier.query_condition)
+    .where(Batch.id == id)
     .with_for_update()
   )
   
@@ -575,7 +575,7 @@ def mark_batch_mixed(
       batch=None,
       feedback=Feedback(
         status=FeedbackStatusEnum.FAILED,
-        message=f"Batch {identifier.provided[1]} not found.",
+        message=f"Batch {id} not found.",
       ),
     )
   
