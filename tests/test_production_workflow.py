@@ -1,0 +1,369 @@
+import os
+from decimal import Decimal
+import pytest
+from sqlalchemy import create_engine, event
+from sqlalchemy.orm import sessionmaker
+from strawberry import relay
+
+from api_graphql.schema import schema
+from models import (
+  Base,
+  BottleColor,
+  BottleSize,
+  ChillType,
+  Eliquid,
+  Flavor,
+  Formula,
+  NicLevel,
+  NicType,
+)
+
+
+TEST_DATABASE_URL = os.getenv(
+  "TEST_DATABASE_URL",
+  "postgresql+psycopg2://postgres:postgres@localhost:5432/eliquid_test",
+)
+
+
+@pytest.fixture(scope="session")
+def engine():
+  eng = create_engine(TEST_DATABASE_URL, future=True)
+  Base.metadata.create_all(bind=eng)
+  try:
+    yield eng
+  finally:
+    eng.dispose()
+
+
+@pytest.fixture()
+def db_session(engine):
+  """Wraps each test in an outer transaction + nested SAVEPOINT so commits inside resolvers roll back cleanly."""
+  connection = engine.connect()
+  transaction = connection.begin()
+  SessionLocal = sessionmaker(bind=connection, autoflush=False, autocommit=False, expire_on_commit=False)
+  session = SessionLocal()
+
+  session.begin_nested()
+
+  @event.listens_for(session, "after_transaction_end")
+  def restart_savepoint(sess, trans):
+    if trans.nested and not trans._parent.nested:
+      sess.begin_nested()
+
+  yield session
+
+  session.close()
+  transaction.rollback()
+  connection.close()
+
+
+@pytest.fixture()
+def gql(db_session):
+  def _execute(query: str, variables: dict | None = None):
+    result = schema.execute_sync(
+      query,
+      variable_values=variables or {},
+      context_value={"db": db_session},
+    )
+    assert result.errors is None, f"GraphQL errors: {result.errors}"
+    return result.data
+
+  return _execute
+
+
+@pytest.fixture()
+def seed_catalog(db_session):
+  """Seeds a Flavor, standard Formula, old-mix Formula (for custom nic), and standard/custom 120mL Eliquids."""
+  flavor = Flavor(
+    slug="blue-razz-ice",
+    name="Blue Razz Ice",
+    brand="House",
+    chill_type=ChillType.CHILLED,
+    nic_type=NicType.FREEBASE,
+  )
+  db_session.add(flavor)
+  db_session.flush()
+
+  formula_3mg = Formula(
+    slug="blue-razz-ice-3mg",
+    name="Blue Razz Ice 3mg",
+    nic_level=NicLevel.MG_3,
+    flavor_id=flavor.id,
+    is_old_mix=False,
+    target_nic_str=Decimal("0.003000"),
+    target_vg=Decimal("0.700000"),
+    target_pg=Decimal("0.300000"),
+    nic_base_nic_str=Decimal("0.100000"),
+  )
+  formula_old_mix = Formula(
+    slug="blue-razz-ice-old-mix",
+    name="Blue Razz Ice Custom Base",
+    nic_level=NicLevel.MG_0,
+    flavor_id=flavor.id,
+    is_old_mix=True,
+    target_nic_str=Decimal("0.000000"),
+    target_vg=Decimal("0.700000"),
+    target_pg=Decimal("0.300000"),
+    nic_base_nic_str=Decimal("0.100000"),
+  )
+  db_session.add_all([formula_3mg, formula_old_mix])
+  db_session.flush()
+
+  eliquid_3mg = Eliquid(
+    sku="BRI-120-3MG-CLR",
+    description="Blue Razz Ice 120mL 3mg Clear",
+    flavor_id=flavor.id,
+    bottle_size=BottleSize.ML_120,
+    nic_level=NicLevel.MG_3,
+    bottle_color=BottleColor.CLEAR,
+    formula_id=formula_3mg.id,
+  )
+  eliquid_custom = Eliquid(
+    sku="BRI-120-CUST-CLR",
+    description="Blue Razz Ice 120mL Custom Clear",
+    flavor_id=flavor.id,
+    bottle_size=BottleSize.ML_120,
+    nic_level=NicLevel.CUSTOM,
+    bottle_color=BottleColor.CLEAR,
+    formula_id=None,
+  )
+  db_session.add_all([eliquid_3mg, eliquid_custom])
+  db_session.flush()
+
+  return {
+    "flavor": flavor,
+    "formula_3mg": formula_3mg,
+    "formula_custom": formula_old_mix,
+    "eliquid_3mg": eliquid_3mg,
+    "eliquid_custom": eliquid_custom,
+  }
+
+
+# ---------------------------------------------------------------------------
+# GraphQL Documents (matching api_graphql/schema.py)
+# ---------------------------------------------------------------------------
+
+ORDER_CREATE = """
+mutation OrderCreate($input: OrderCreateInput!) {
+  orderCreate(input: $input) {
+    feedback { status message }
+    order {
+      id
+      orderNumber
+      status
+      orderedQuantity
+      fulfilledQuantity
+      batchFulfillments {
+        id
+        fulfillmentNumber
+        status
+        quantity
+        pumpedQuantity
+        labeledQuantity
+        batch { id batchNumber status physicalRemainingMl }
+      }
+    }
+  }
+}
+"""
+
+BATCH_CREATE = """
+mutation BatchCreate(
+  $formulaIdentifier: FormulaIdentifierInput
+  $fulfillmentIdentifiers: [FulfillmentIdentifierInput!]
+) {
+  batchCreate(
+    formulaIdentifier: $formulaIdentifier
+    fulfillmentIdentifiers: $fulfillmentIdentifiers
+  ) {
+    feedback { status message }
+    batch {
+      id
+      batchNumber
+      status
+      isCustomMix
+      targetNicStr
+      physicalRemainingMl
+    }
+  }
+}
+"""
+
+BATCH_SET_VOLUME = """
+mutation BatchSetVolume($identifier: BatchIdentifierInput!, $batchVolumeMl: Float!) {
+  batchSetVolumeMl(identifier: $identifier, batchVolumeMl: $batchVolumeMl) {
+    feedback { status message }
+    batch { id status batchVolumeMl physicalRemainingMl }
+  }
+}
+"""
+
+BATCH_MARK_MIXED = """
+mutation BatchMarkMixed($id: ID!) {
+  batchMarkMixed(id: $id) {
+    feedback { status message }
+    batch {
+      id
+      batchNumber
+      status
+      physicalRemainingMl
+      orderFulfillments { id fulfillmentNumber status quantity }
+    }
+  }
+}
+"""
+
+BATCH_ADJUST_REMAINING = """
+mutation BatchAdjustRemaining($identifier: BatchIdentifierInput!, $physicalRemainingMl: Float!) {
+  batchAdjustRemainingMl(identifier: $identifier, physicalRemainingMl: $physicalRemainingMl) {
+    feedback { status message }
+    batch { id batchNumber isDepleted isArchived physicalRemainingMl }
+  }
+}
+"""
+
+PUMP_START = """
+mutation PumpStart(
+  $fulfillmentIdentifier: FulfillmentIdentifierInput!
+  $batchIdentifier: BatchIdentifierInput!
+  $startingMl: Float
+) {
+  pumpRunStart(
+    fulfillmentIdentifier: $fulfillmentIdentifier
+    batchIdentifier: $batchIdentifier
+    startingMl: $startingMl
+  ) {
+    feedback { status message }
+    pumpLog { id startingMl endingMl bottlesPumped }
+  }
+}
+"""
+
+PUMP_COMPLETE = """
+mutation PumpComplete(
+  $pumpLogIdentifier: PumpLogIdentifierInput!
+  $endingMl: Float!
+  $bottlesPumped: Int!
+  $markBatchDepleted: Boolean = false
+) {
+  pumpRunComplete(
+    pumpLogIdentifier: $pumpLogIdentifier
+    endingMl: $endingMl
+    bottlesPumped: $bottlesPumped
+    markBatchDepleted: $markBatchDepleted
+  ) {
+    feedback { status message }
+    pumpLog { id startingMl endingMl bottlesPumped expectedUsedMl actualUsedMl }
+  }
+}
+"""
+
+FULFILLMENT_LABEL = """
+mutation FulfillmentLabel($identifier: FulfillmentIdentifierInput!, $labeledQuantity: Int!) {
+  fulfillmentMarkLabeled(identifier: $identifier, labeledQuantity: $labeledQuantity) {
+    feedback { status message }
+    fulfillment { id fulfillmentNumber status pumpedQuantity labeledQuantity }
+  }
+}
+"""
+
+ORDER_REALLOCATE = """
+mutation OrderReallocate($identifier: OrderIdentifierInput!) {
+  orderReallocateDemand(identifier: $identifier) {
+    feedback { status message }
+    order {
+      id
+      orderNumber
+      status
+      batchFulfillments {
+        fulfillmentNumber
+        status
+        quantity
+        batch { batchNumber }
+      }
+    }
+  }
+}
+"""
+
+
+# ---------------------------------------------------------------------------
+# Integration Tests
+# ---------------------------------------------------------------------------
+
+def test_full_order_to_label_workflow_and_premix_fifo(gql, seed_catalog):
+  """
+  1. Order 1 (10 x 120mL = 1200mL) arrives with 0 premix stock -> NEEDS_MIXING.
+  2. Mixer creates a batch for Order 1, sets 1800mL volume (1200mL order + 600mL premix), marks MIXED.
+  3. Order 2 (8 x 120mL = 960mL) arrives -> automatically splits: 5 bottles (600mL) READY_TO_PUMP, 3 bottles NEEDS_MIXING.
+  4. Operator pumps and labels Order 1 -> fulfillment reaches FULFILLED.
+  """
+  # 1. Create Order 1 (10 bottles = 1200mL)
+  res1 = gql(ORDER_CREATE, {
+    "input": {
+      "eliquidIdentifier": {"sku": "BRI-120-3MG-CLR"},
+      "orderQuantity": 10,
+    }
+  })["orderCreate"]
+  assert res1["feedback"]["status"] == "SUCCESS"
+  order1 = res1["order"]
+  assert order1["status"] == "PENDING"
+  assert len(order1["batchFulfillments"]) == 1
+  f1 = order1["batchFulfillments"][0]
+  assert f1["status"] == "NEEDS_MIXING"
+  assert f1["quantity"] == 10
+
+  # 2. Create batch from f1, set 1800mL (1200mL for order + 600mL premix), mark MIXED
+  batch_res = gql(BATCH_CREATE, {
+    "fulfillmentIdentifiers": [{"fulfillmentNumber": f1["fulfillmentNumber"]}],
+  })["batchCreate"]
+  assert batch_res["feedback"]["status"] == "SUCCESS"
+  batch_id = batch_res["batch"]["id"]
+
+  gql(BATCH_SET_VOLUME, {"identifier": {"id": batch_id}, "batchVolumeMl": 1800.0})
+  mixed = gql(BATCH_MARK_MIXED, {"id": batch_id})["batchMarkMixed"]["batch"]
+  assert mixed["status"] == "MIXED"
+  assert mixed["batchNumber"] is not None
+  assert mixed["physicalRemainingMl"] == 1800.0
+  assert mixed["orderFulfillments"][0]["status"] == "READY_TO_PUMP"
+
+  # 3. Create Order 2 (8 bottles = 960mL) -> pulls 600mL (5 bottles) from premix FIFO + 3 bottles NEEDS_MIXING
+  res2 = gql(ORDER_CREATE, {
+    "input": {
+      "eliquidIdentifier": {"sku": "BRI-120-3MG-CLR"},
+      "orderQuantity": 8,
+    }
+  })["orderCreate"]
+  order2 = res2["order"]
+  splits = sorted(order2["batchFulfillments"], key=lambda s: s["fulfillmentNumber"])
+  assert len(splits) == 2
+  assert splits[0]["status"] == "READY_TO_PUMP"
+  assert splits[0]["quantity"] == 5
+  assert splits[0]["batch"]["batchNumber"] == mixed["batchNumber"]
+  assert splits[1]["status"] == "NEEDS_MIXING"
+  assert splits[1]["quantity"] == 3
+  assert splits[1]["batch"] is None
+
+  # 4. Pump and label Order 1 (10 bottles = 1200mL -> 600mL left in jug)
+  pump_start = gql(PUMP_START, {
+    "fulfillmentIdentifier": {"fulfillmentNumber": f1["fulfillmentNumber"]},
+    "batchIdentifier": {"batchNumber": mixed["batchNumber"]},
+  })["pumpRunStart"]
+  assert pump_start["feedback"]["status"] == "SUCCESS"
+  assert pump_start["pumpLog"]["startingMl"] == 1800.0
+
+  pump_done = gql(PUMP_COMPLETE, {
+    "pumpLogIdentifier": {"id": pump_start["pumpLog"]["id"]},
+    "endingMl": 600.0,
+    "bottlesPumped": 10,
+  })["pumpRunComplete"]
+  
+  assert pump_done["feedback"]["status"] == "SUCCESS"
+  assert pump_done["pumpLog"]["expectedUsedMl"] == 1200.0
+  assert pump_done["pumpLog"]["actualUsedMl"] == 1200.0
+  labeled = gql(FULFILLMENT_LABEL, {
+  "identifier": {"fulfillmentNumber": f1["fulfillmentNumber"]},
+  "labeledQuantity": 10,
+  })["fulfillmentMarkLabeled"]
+  assert labeled["feedback"]["status"] == "SUCCESS"
+  assert labeled["fulfillment"]["status"] == "FULFILLED"
