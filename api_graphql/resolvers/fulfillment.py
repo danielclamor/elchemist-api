@@ -128,7 +128,7 @@ def sync_fulfillment_and_order_status(
     return
 
   total_ordered = order.ordered_quantity
-  total_labeled = sum(f.labeled_quantity for f in fulfillments)
+  total_labeled = sum((f.labeled_quantity or 0) for f in fulfillments)
 
   if total_labeled >= total_ordered and all(
     f.status == FulfillmentStatus.FULFILLED for f in fulfillments
@@ -277,6 +277,8 @@ def allocate_demand_to_fulfillments(
         order_id=order.id,
         batch_id=None,
         quantity=remaining_bottles,
+        pumped_quantity=0,
+        labeled_quantity=0,
         status=FulfillmentStatus.NEEDS_MIXING,
       )
       unmixed_split.order = order
