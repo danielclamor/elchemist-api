@@ -7,6 +7,7 @@ from strawberry import relay
 
 from api_graphql.resolvers.batch import (
   adjust_batch_remaining_ml,
+  assign_fulfillments_to_batch,
   create_batch,
   delete_batch,
   get_all_batches,
@@ -16,6 +17,7 @@ from api_graphql.resolvers.batch import (
   mark_batch_mixed,
   set_batch_mix_overrides,
   set_batch_volume_ml,
+  unassign_fulfillments_from_batch,
 )
 from api_graphql.resolvers.brand import get_all_brands
 from api_graphql.resolvers.eliquid import (
@@ -701,6 +703,35 @@ class Mutation:
   ) -> BatchDeletePayload:
     db = info.context["db"]
     return delete_batch(db=db, identifier=identifier)
+  
+  @strawberry.mutation
+  def batch_assign_fulfillments(
+    self,
+    info: strawberry.Info,
+    batch_identifier: BatchIdentifierInput,
+    fulfillment_identifiers: list[FulfillmentIdentifierInput],
+  ) -> BatchUpdatePayload:
+    db = info.context["db"]
+    return assign_fulfillments_to_batch(
+      db=db,
+      batch_identifier=batch_identifier,
+      fulfillment_identifiers=fulfillment_identifiers,
+    )
+
+  @strawberry.mutation
+  def batch_unassign_fulfillments(
+    self,
+    info: strawberry.Info,
+    batch_identifier: BatchIdentifierInput,
+    fulfillment_identifiers: list[FulfillmentIdentifierInput],
+  ) -> BatchUpdatePayload:
+    db = info.context["db"]
+    return unassign_fulfillments_from_batch(
+      db=db,
+      batch_identifier=batch_identifier,
+      fulfillment_identifiers=fulfillment_identifiers,
+    )
+
 
   # --- ORDER MUTATIONS ---
   @strawberry.mutation

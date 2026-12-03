@@ -44,8 +44,10 @@ from models import (
   Eliquid, 
   Flavoring, 
   Formula, 
-  Fulfillment, 
-  NicBase, 
+  Fulfillment,
+  FulfillmentStatus, 
+  NicBase,
+  NicLevel, 
   Order,
 )
 
@@ -927,4 +929,283 @@ def set_batch_mix_overrides(
   return BatchUpdatePayload(
     batch=BatchType.from_model(updated_batch),
     feedback=Feedback(status=FeedbackStatusEnum.SUCCESS, message="Batch overrides saved."),
+  )
+
+
+def assign_fulfillments_to_batch(
+  db: Session,
+  batch_identifier: BatchIdentifierInput,
+  fulfillment_identifiers: list["FulfillmentIdentifierInput"],
+) -> BatchUpdatePayload:
+  if not fulfillment_identifiers:
+    return BatchUpdatePayload(
+      batch=None,
+      feedback=Feedback(
+        status=FeedbackStatusEnum.FAILED,
+        message="At least one fulfillment must be provided.",
+      ),
+    )
+
+  batch = db.scalar(
+    select(Batch)
+    .options(
+      *_batch_load_options(),
+      selectinload(Batch.order_fulfillments)
+      .joinedload(Fulfillment.order)
+      .selectinload(Order.batch_fulfillments),
+    )
+    .where(batch_identifier.query_condition)
+    .with_for_update(of=Batch)
+  )
+  if batch is None:
+    return BatchUpdatePayload(
+      batch=None,
+      feedback=Feedback(
+        status=FeedbackStatusEnum.FAILED,
+        message=f"Batch {batch_identifier.provided[1]} not found.",
+      ),
+    )
+
+  if batch.is_archived or batch.is_depleted:
+    return BatchUpdatePayload(
+      batch=None,
+      feedback=Feedback(
+        status=FeedbackStatusEnum.FAILED,
+        message="Cannot assign orders to an archived or depleted batch.",
+      ),
+    )
+
+  if batch.formula is None:
+    return BatchUpdatePayload(
+      batch=None,
+      feedback=Feedback(
+        status=FeedbackStatusEnum.FAILED,
+        message="Batch formula is missing.",
+      ),
+    )
+
+  conditions = [ident.query_condition for ident in fulfillment_identifiers]
+  fetched_fulfillments = db.scalars(
+    select(Fulfillment)
+    .options(
+      joinedload(Fulfillment.order)
+      .joinedload(Order.eliquid)
+      .joinedload(Eliquid.formula),
+      joinedload(Fulfillment.order).selectinload(Order.batch_fulfillments),
+      selectinload(Fulfillment.pump_logs),
+    )
+    .where(or_(*conditions))
+    .with_for_update(of=Fulfillment)
+  ).unique().all()
+
+  if len(fetched_fulfillments) != len(fulfillment_identifiers):
+    return BatchUpdatePayload(
+      batch=None,
+      feedback=Feedback(
+        status=FeedbackStatusEnum.FAILED,
+        message="One or more fulfillments could not be found.",
+      ),
+    )
+
+  if any(f.order.is_canceled for f in fetched_fulfillments):
+    return BatchUpdatePayload(
+      batch=None,
+      feedback=Feedback(
+        status=FeedbackStatusEnum.FAILED,
+        message="Cannot assign canceled orders to a batch.",
+      ),
+    )
+
+  if any(f.batch_id is not None for f in fetched_fulfillments):
+    return BatchUpdatePayload(
+      batch=None,
+      feedback=Feedback(
+        status=FeedbackStatusEnum.FAILED,
+        message="One or more selected fulfillments are already assigned to a batch.",
+      ),
+    )
+
+  for f in fetched_fulfillments:
+    eliquid = f.order.eliquid
+    if eliquid.nic_level != NicLevel.CUSTOM:
+      if eliquid.formula_id != batch.formula_id:
+        return BatchUpdatePayload(
+          batch=None,
+          feedback=Feedback(
+            status=FeedbackStatusEnum.FAILED,
+            message=f"Fulfillment {f.fulfillment_number} formula does not match batch formula.",
+          ),
+        )
+    else:
+      if eliquid.flavor_id != batch.formula.flavor_id:
+        return BatchUpdatePayload(
+          batch=None,
+          feedback=Feedback(
+            status=FeedbackStatusEnum.FAILED,
+            message=f"Custom order on {f.fulfillment_number} does not match batch flavor.",
+          ),
+        )
+
+    expected_nic = f.order.resolve_target_nic_str(selected_formula=batch.formula)
+    if expected_nic is None or (
+      batch.target_nic_str is not None
+      and round(float(batch.target_nic_str), 6) != round(expected_nic, 6)
+    ):
+      return BatchUpdatePayload(
+        batch=None,
+        feedback=Feedback(
+          status=FeedbackStatusEnum.FAILED,
+          message=f"Nicotine strength on {f.fulfillment_number} does not match batch.",
+        ),
+      )
+
+  # If batch is already MIXED, verify enough unreserved shelf liquid exists
+  if batch.status == BatchStatus.MIXED:
+    needed_ml = sum(Decimal(f.volume_ml) for f in fetched_fulfillments)
+    if needed_ml > batch.unreserved_volume_ml:
+      return BatchUpdatePayload(
+        batch=None,
+        feedback=Feedback(
+          status=FeedbackStatusEnum.FAILED,
+          message=f"Not enough unreserved volume in batch ({batch.unreserved_volume_ml} mL available, {needed_ml} mL needed).",
+        ),
+      )
+
+  try:
+    for f in fetched_fulfillments:
+      f.batch_id = batch.id
+      f.batch = batch
+      sync_fulfillment_and_order_status(db=db, fulfillment=f)
+
+    db.commit()
+  except SQLAlchemyError:
+    db.rollback()
+    logger.exception("Database error assigning fulfillments to batch")
+    return BatchUpdatePayload(
+      batch=None,
+      feedback=Feedback(
+        status=FeedbackStatusEnum.FAILED,
+        message="Database error assigning fulfillments to batch.",
+      ),
+    )
+
+  updated_batch = get_batch(
+    db,
+    BatchIdentifierInput(id=relay.GlobalID("BatchType", str(batch.id))),
+    populate_existing=True,
+  )
+  return BatchUpdatePayload(
+    batch=BatchType.from_model(updated_batch),
+    feedback=Feedback(
+      status=FeedbackStatusEnum.SUCCESS,
+      message=f"Assigned {len(fetched_fulfillments)} fulfillment(s) to batch.",
+    ),
+  )
+
+
+def unassign_fulfillments_from_batch(
+  db: Session,
+  batch_identifier: BatchIdentifierInput,
+  fulfillment_identifiers: list["FulfillmentIdentifierInput"],
+) -> BatchUpdatePayload:
+  if not fulfillment_identifiers:
+    return BatchUpdatePayload(
+      batch=None,
+      feedback=Feedback(
+        status=FeedbackStatusEnum.FAILED,
+        message="At least one fulfillment must be provided.",
+      ),
+    )
+
+  batch = db.scalar(
+    select(Batch)
+    .options(*_batch_load_options())
+    .where(batch_identifier.query_condition)
+    .with_for_update(of=Batch)
+  )
+  if batch is None:
+    return BatchUpdatePayload(
+      batch=None,
+      feedback=Feedback(
+        status=FeedbackStatusEnum.FAILED,
+        message=f"Batch {batch_identifier.provided[1]} not found.",
+      ),
+    )
+
+  conditions = [ident.query_condition for ident in fulfillment_identifiers]
+  fetched_fulfillments = db.scalars(
+    select(Fulfillment)
+    .options(
+      joinedload(Fulfillment.order).selectinload(Order.batch_fulfillments),
+      selectinload(Fulfillment.pump_logs),
+    )
+    .where(or_(*conditions))
+    .with_for_update(of=Fulfillment)
+  ).unique().all()
+
+  if len(fetched_fulfillments) != len(fulfillment_identifiers):
+    return BatchUpdatePayload(
+      batch=None,
+      feedback=Feedback(
+        status=FeedbackStatusEnum.FAILED,
+        message="One or more fulfillments could not be found.",
+      ),
+    )
+
+  if any(f.batch_id != batch.id for f in fetched_fulfillments):
+    return BatchUpdatePayload(
+      batch=None,
+      feedback=Feedback(
+        status=FeedbackStatusEnum.FAILED,
+        message="One or more selected fulfillments do not belong to this batch.",
+      ),
+    )
+
+  if any(f.status == FulfillmentStatus.PUMPING or f.active_pump_log is not None for f in fetched_fulfillments):
+    return BatchUpdatePayload(
+      batch=None,
+      feedback=Feedback(
+        status=FeedbackStatusEnum.FAILED,
+        message="Cannot unassign a fulfillment while a pump run is actively in progress.",
+      ),
+    )
+
+  if any(f.pumped_quantity > 0 for f in fetched_fulfillments):
+    return BatchUpdatePayload(
+      batch=None,
+      feedback=Feedback(
+        status=FeedbackStatusEnum.FAILED,
+        message="Cannot unassign fulfillments that already have pumped bottles.",
+      ),
+    )
+
+  try:
+    for f in fetched_fulfillments:
+      f.batch_id = None
+      f.batch = None
+      sync_fulfillment_and_order_status(db=db, fulfillment=f)
+
+    db.commit()
+  except SQLAlchemyError:
+    db.rollback()
+    logger.exception("Database error unassigning fulfillments from batch")
+    return BatchUpdatePayload(
+      batch=None,
+      feedback=Feedback(
+        status=FeedbackStatusEnum.FAILED,
+        message="Database error unassigning fulfillments from batch.",
+      ),
+    )
+
+  updated_batch = get_batch(
+    db,
+    BatchIdentifierInput(id=relay.GlobalID("BatchType", str(batch.id))),
+    populate_existing=True,
+  )
+  return BatchUpdatePayload(
+    batch=BatchType.from_model(updated_batch),
+    feedback=Feedback(
+      status=FeedbackStatusEnum.SUCCESS,
+      message=f"Unassigned {len(fetched_fulfillments)} fulfillment(s) back to mixing queue.",
+    ),
   )
