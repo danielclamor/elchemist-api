@@ -350,12 +350,19 @@ class Query:
     status: Optional[OrderStatusEnum] = None,
     created_from: Optional[datetime] = None,
     created_to: Optional[datetime] = None,
+    include_archived: bool = False,
   ) -> List[OrderType]:
     db = info.context["db"]
     model_status = OrderStatus[status.name] if status else None
     return [
       OrderType.from_model(o)
-      for o in get_all_orders(db, model_status, created_from, created_to)
+      for o in get_all_orders(
+        db=db, 
+        status=model_status, 
+        include_archived=include_archived,
+        created_from=created_from, 
+        created_to=created_to
+      )
     ]
 
   @strawberry.field
