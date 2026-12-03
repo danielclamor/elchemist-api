@@ -737,10 +737,10 @@ class Mutation:
   # --- ORDER MUTATIONS ---
   @strawberry.mutation
   def order_create(
-    self, info: strawberry.Info, order: OrderCreateInput,
+    self, info: strawberry.Info, input: OrderCreateInput,
   ) -> OrderCreatePayload:
     db = info.context["db"]
-    return create_order(db=db, input=order)
+    return create_order(db=db, input=input)
 
   @strawberry.mutation
   def order_adjust_quantity(
