@@ -23,8 +23,9 @@ from sqlalchemy.orm import (
   selectinload,
 )
 
+from sqlalchemy.dialects.postgresql import insert
+
 from sqlalchemy import (
-  insert, 
   select, 
   func,
 )
