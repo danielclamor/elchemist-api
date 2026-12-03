@@ -245,11 +245,14 @@ def allocate_demand_to_fulfillments(
           order_id=order.id,
           batch_id=batch.id,
           quantity=take_bottles,
+          pumped_quantity=0,
+          labeled_quantity=0,
           status=FulfillmentStatus.READY_TO_PUMP,
         )
         split.order = order
         split.batch = batch
         db.add(split)
+        db.flush()
         order.batch_fulfillments.append(split)
         sync_fulfillment_and_order_status(db=db, fulfillment=split)
         created_or_updated.append(split)
