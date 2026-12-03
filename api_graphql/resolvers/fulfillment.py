@@ -253,7 +253,8 @@ def allocate_demand_to_fulfillments(
         split.batch = batch
         db.add(split)
         db.flush()
-        order.batch_fulfillments.append(split)
+        if split not in order.batch_fulfillments:
+          order.batch_fulfillments.append(split)
         sync_fulfillment_and_order_status(db=db, fulfillment=split)
         created_or_updated.append(split)
 
@@ -283,7 +284,8 @@ def allocate_demand_to_fulfillments(
       )
       unmixed_split.order = order
       db.add(unmixed_split)
-      order.batch_fulfillments.append(unmixed_split)
+      if unmixed_split not in order.batch_fulfillments:
+        order.batch_fulfillments.append(unmixed_split)
       sync_fulfillment_and_order_status(db=db, fulfillment=unmixed_split)
       created_or_updated.append(unmixed_split)
 
