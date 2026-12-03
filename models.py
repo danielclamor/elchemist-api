@@ -897,6 +897,16 @@ class Batch(Base):
       and self.physical_remaining_ml is not None
       and self.physical_remaining_ml > Decimal("0")
     )
+  
+  @property
+  def reserved_volume_ml(self) -> Decimal:
+    """Volume currently promised to unpumped bottles on active (non-canceled) orders."""
+    reserved = sum(
+      (f.quantity - f.pumped_quantity) * f.order.eliquid.bottle_size.ml
+      for f in self.order_fulfillments
+      if not f.order.is_canceled and f.pumped_quantity < f.quantity
+    )
+    return Decimal(reserved)
 
   @property
   def unreserved_volume_ml(self) -> Decimal:
@@ -904,12 +914,20 @@ class Batch(Base):
     if not self.is_available_premix:
       return Decimal("0.00")
 
-    reserved = sum(
-      (f.quantity - f.pumped_quantity) * f.order.eliquid.bottle_size.ml
-      for f in self.order_fulfillments
-      if not f.order.is_canceled and f.pumped_quantity < f.quantity
-    )
-    return max(self.physical_remaining_ml - Decimal(reserved), Decimal("0.00"))
+    return max(self.physical_remaining_ml - self.reserved_volume_ml, Decimal("0.00"))
+
+  # --- CUSTOM MIX HELPER ---
+  @property
+  def is_custom_mix(self) -> bool:
+    if any(f.order.eliquid.is_custom_nic for f in self.order_fulfillments):
+      return True
+    if (
+      self.formula is not None
+      and self.target_nic_str is not None
+      and self.target_nic_str != self.formula.target_nic_str
+    ):
+      return True
+    return False
 
   def __repr__(self) -> str:
     return f"<Batch {self.batch_number or self.id!r} status={self.status.value}>"

@@ -54,11 +54,20 @@ class BatchType(relay.Node):
       updated_at=b.updated_at, 
       _model=b,     
     )
+    
+  # --- CUSTOM MIX HELPER ---
+  @strawberry.field
+  def is_custom_mix(self) -> bool:
+    return self._model.is_custom_mix
   
   # --- COMPUTED INVENTORY & VOLUME HELPERS ---
   @strawberry.field
   def total_orders_volume_ml(self) -> float:
     return float(self._model.total_orders_volume_ml)
+  
+  @strawberry.field
+  def reserved_volume_ml(self) -> float:
+    return float(self._model.reserved_volume_ml)
   
   @strawberry.field
   def unreserved_volume_ml(self) -> float:
