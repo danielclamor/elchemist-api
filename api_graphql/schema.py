@@ -77,6 +77,7 @@ from api_graphql.resolvers.order import (
   get_all_orders,
   get_order,
   get_order_status_counts,
+  reallocate_order_fulfillments,
   unarchive_order,
   uncancel_order,
 )
@@ -782,6 +783,13 @@ class Mutation:
   ) -> OrderDeletePayload:
     db = info.context["db"]
     return delete_order(db=db, identifier=identifier)
+
+  @strawberry.mutation
+  def order_reallocate_fulfillments(
+    self, info: strawberry.Info, identifier: OrderIdentifierInput,
+  ) -> OrderUpdatePayload:
+    db = info.context["db"]
+    return reallocate_order_fulfillments(db=db, identifier=identifier)
 
   # --- FULFILLMENT MUTATIONS (Labeling) ---
   @strawberry.mutation

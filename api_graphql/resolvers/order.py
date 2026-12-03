@@ -827,3 +827,87 @@ def unarchive_order(
       message=None,
     ),
   )
+
+
+def reallocate_order_fulfillments(
+  db: Session,
+  identifier: OrderIdentifierInput,
+) -> OrderUpdatePayload:
+  """Re-evaluates unallocated NEEDS_MIXING splits on an order against available MIXED premix batches FIFO."""
+  order = db.scalar(
+    select(Order)
+    .options(*_order_load_options())
+    .where(identifier.query_condition)
+    .with_for_update(of=Order)
+  )
+
+  if order is None:
+    return OrderUpdatePayload(
+      order=None,
+      feedback=Feedback(
+        status=FeedbackStatusEnum.FAILED,
+        message=f"Order {identifier.provided[1]} not found.",
+      ),
+    )
+
+  if order.is_canceled or order.is_archived or order.status == OrderStatus.FULFILLED:
+    return OrderUpdatePayload(
+      order=None,
+      feedback=Feedback(
+        status=FeedbackStatusEnum.FAILED,
+        message="Cannot reallocate a canceled, archived, or fulfilled order.",
+      ),
+    )
+
+  unmixed_splits = [
+    f
+    for f in order.batch_fulfillments
+    if f.status == FulfillmentStatus.NEEDS_MIXING and f.batch_id is None and f.pumped_quantity == 0
+  ]
+
+  if not unmixed_splits:
+    return OrderUpdatePayload(
+      order=OrderType.from_model(order),
+      feedback=Feedback(
+        status=FeedbackStatusEnum.CANCELLED,
+        message="Order has no unallocated NEEDS_MIXING fulfillments to reallocate.",
+      ),
+    )
+
+  bottles_to_reallocate = sum(f.quantity for f in unmixed_splits)
+
+  try:
+    for f in unmixed_splits:
+      order.batch_fulfillments.remove(f)
+      db.delete(f)
+    db.flush()
+
+    allocate_demand_to_fulfillments(
+      db=db,
+      order=order,
+      bottles_needed=bottles_to_reallocate,
+    )
+    order.updated_at = get_today("UTC")
+    db.commit()
+  except SQLAlchemyError:
+    db.rollback()
+    logger.exception("Database error reallocating order fulfillments")
+    return OrderUpdatePayload(
+      order=None,
+      feedback=Feedback(
+        status=FeedbackStatusEnum.FAILED,
+        message="Database error reallocating order fulfillments.",
+      ),
+    )
+
+  updated_order = get_order(
+    db,
+    OrderIdentifierInput(id=relay.GlobalID("OrderType", str(order.id))),
+  )
+  return OrderUpdatePayload(
+    order=OrderType.from_model(updated_order),
+    feedback=Feedback(
+      status=FeedbackStatusEnum.SUCCESS,
+      message=f"Reallocated {bottles_to_reallocate} bottle(s) for Order #{order.order_number}.",
+    ),
+  )
