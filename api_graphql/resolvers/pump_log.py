@@ -114,10 +114,10 @@ def start_pump_run(
   db: Session,
   fulfillment_identifier: "FulfillmentIdentifierInput",
   batch_identifier: "BatchIdentifierInput",
-  starting_ml: float,
+  starting_ml: Optional[float] = None,
   notes: Optional[str] = None,
 ) -> PumpLogCreatePayload:
-  if starting_ml <= 0:
+  if starting_ml not in (None, strawberry.UNSET) and starting_ml <= 0:
     return PumpLogCreatePayload(
       pump_log=None,
       feedback=Feedback(status=FeedbackStatusEnum.FAILED, message="Starting mL must be greater than 0."),
@@ -131,7 +131,7 @@ def start_pump_run(
       selectinload(Fulfillment.pump_logs),
     )
     .where(fulfillment_identifier.query_condition)
-    .with_for_update()
+    .with_for_update(of=Fulfillment)
   )
   if fulfillment is None:
     return PumpLogCreatePayload(
@@ -162,7 +162,7 @@ def start_pump_run(
     select(Batch)
     .options(joinedload(Batch.formula))
     .where(batch_identifier.query_condition)
-    .with_for_update()
+    .with_for_update(of=Batch)
   )
   if batch is None or batch.status != BatchStatus.MIXED:
     return PumpLogCreatePayload(
@@ -197,17 +197,30 @@ def start_pump_run(
         pump_log=None,
         feedback=Feedback(status=FeedbackStatusEnum.FAILED, message="Batch nicotine strength does not match order."),
       )
+  
+  if starting_ml in (None, strawberry.UNSET) and (
+    batch.physical_remaining_ml is None or batch.physical_remaining_ml <= 0
+  ):
+    return PumpLogCreatePayload(
+      pump_log=None,
+      feedback=Feedback(
+        status=FeedbackStatusEnum.FAILED,
+        message="Starting mL is required because batch has no remaining volume recorded.",
+      ),
+    )
 
   try:
-    start_decimal = Decimal(str(starting_ml))
-
     # Allow operator to switch to a different valid jug right when starting
     if fulfillment.batch_id != batch.id:
       fulfillment.batch_id = batch.id
       fulfillment.batch = batch
 
     # Sync batch's physical volume to the operator's measured starting reading
-    batch.physical_remaining_ml = start_decimal
+    if starting_ml not in (None, strawberry.UNSET):
+      start_decimal = Decimal(str(starting_ml))
+      batch.physical_remaining_ml = start_decimal
+    else:
+      start_decimal = batch.physical_remaining_ml
 
     pump_log = PumpLog(
       fulfillment_id=fulfillment.id,
@@ -263,7 +276,7 @@ def complete_pump_run(
     select(PumpLog)
     .options(*_pump_log_load_options())
     .where(PumpLog.pumped_at.is_(None))
-    .with_for_update()
+    .with_for_update(of=PumpLog)
   )
 
   if pump_log_identifier not in (None, strawberry.UNSET):
@@ -374,7 +387,7 @@ def cancel_pump_run(
     select(PumpLog)
     .options(*_pump_log_load_options())
     .where(PumpLog.pumped_at.is_(None))
-    .with_for_update()
+    .with_for_update(of=PumpLog)
   )
 
   if pump_log_identifier not in (None, strawberry.UNSET):
@@ -479,7 +492,7 @@ def pump_extra_eliquid_from_batch(
     select(Batch)
     .options(joinedload(Batch.formula))
     .where(batch_identifier.query_condition)
-    .with_for_update()
+    .with_for_update(of=Batch)
   )
   if batch is None or batch.status != BatchStatus.MIXED:
     return PumpLogCreatePayload(

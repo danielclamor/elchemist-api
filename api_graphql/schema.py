@@ -769,7 +769,7 @@ class Mutation:
     info: strawberry.Info,
     fulfillment_identifier: FulfillmentIdentifierInput,
     batch_identifier: BatchIdentifierInput,
-    starting_ml: float,
+    starting_ml: Optional[float] = None,
     notes: Optional[str] = None,
   ) -> PumpLogCreatePayload:
     db = info.context["db"]
