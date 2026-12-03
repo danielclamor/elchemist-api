@@ -28,7 +28,7 @@ if TYPE_CHECKING:
   from api_graphql.types.flavor import FlavorType
   from api_graphql.types.flavoring_option import FlavoringOptionType
   from api_graphql.types.nic_base_option import NicBaseOptionType
-  from api_graphql.types.mix_session import MixSessionType
+  from api_graphql.types.batch import BatchType
 
 @strawberry.type
 class FormulaType(relay.Node):
@@ -39,7 +39,6 @@ class FormulaType(relay.Node):
   brand: str
   chill_type: ChillTypeEnum
   nic_type: NicTypeEnum
-  is_pre_mix: bool
   is_old_mix: bool
   target_nic_str: float
   target_vg: float
@@ -60,7 +59,6 @@ class FormulaType(relay.Node):
       brand=f.brand,
       chill_type=ChillTypeEnum[f.chill_type.name],
       nic_type=NicTypeEnum[f.nic_type.name],
-      is_pre_mix=f.is_pre_mix,
       is_old_mix=f.is_old_mix,
       target_nic_str=float(f.target_nic_str),
       target_vg=float(f.target_vg),
@@ -70,6 +68,8 @@ class FormulaType(relay.Node):
       updated_at=f.updated_at,
       _model=f,
     )
+    
+  # --- RELATIONSHIPS ---
     
   @strawberry.field
   def flavor(self) -> Annotated["FlavorType", strawberry.lazy("api_graphql.types.flavor")]:
@@ -84,6 +84,18 @@ class FormulaType(relay.Node):
   def nic_bases(self) -> list["FormulaNicBaseType"]:
     return [FormulaNicBaseType.from_model(b) for b in self._model.nic_bases]
   
+  @relay.connection(ListConnectionWithTotalCount[Annotated["BatchType", strawberry.lazy("api_graphql.types.batch")]])
+  def batches(self) -> list[Annotated["BatchType", strawberry.lazy("api_graphql.types.batch")]]:
+    from api_graphql.types.batch import BatchType
+    batches = sorted(
+      self._model.batches,
+      key=lambda s: (s.mixed_at is not None, s.mixed_at or s.created_at, s.id),
+      reverse=True,
+    )
+    return [BatchType.from_model(b) for b in batches]
+  
+  # --- CALCULATED HELPERS --- 
+  
   @strawberry.field
   def nic_base_vg(self) -> float:
     return self._model.nic_base_vg
@@ -92,12 +104,15 @@ class FormulaType(relay.Node):
   def nic_base_pg(self) -> float:
     return self._model.nic_base_pg
   
-  @relay.connection(ListConnectionWithTotalCount[Annotated["MixSessionType", strawberry.lazy("api_graphql.types.mix_session")]])
-  def mix_sessions(self) -> list[Annotated["MixSessionType", strawberry.lazy("api_graphql.types.mix_session")]]:
-    from api_graphql.types.mix_session import MixSessionType
-    mix_sessions = sorted(self._model.mix_sessions, key=lambda s: (s.created_at, s.id), reverse=True)
-    return [MixSessionType.from_model(s) for s in mix_sessions]
+  @strawberry.field
+  def available_premix_ml(self) -> float:
+    return float(self._model.available_premix_ml)
   
+  @strawberry.field
+  def has_premix_available(self) -> bool:
+    return float(self._model.has_premix_available)
+
+
 @strawberry.input
 class FormulaIdentifierInput:
   id: Optional[relay.GlobalID] = strawberry.UNSET
@@ -139,9 +154,11 @@ class FormulaIdentifierInput:
     else:
       return getattr(Formula, attr) == value
 
+
 @strawberry.input
 class FormulaIdentifier:
   slug: str
+
 
 @strawberry.input
 class FormulaAddFlavoringInput:
@@ -149,10 +166,12 @@ class FormulaAddFlavoringInput:
   flavoring_option_is_vg: bool | None = None
   ratio: float
 
+
 @strawberry.type
 class FormulaAddFlavoringPayload:
   formula: FormulaType | None
   feedback: Feedback
+
 
 @strawberry.input
 class FormulaAddNicBaseInput:
@@ -161,10 +180,12 @@ class FormulaAddNicBaseInput:
   nic_base_option_is_vg: bool | None = None
   ratio: float
 
+
 @strawberry.type
 class FormulaAddNicBasePayload:
   formula: FormulaType | None
   feedback: Feedback
+
 
 @strawberry.input
 class FormulaCreateInput:
@@ -188,16 +209,19 @@ class FormulaCreateInput:
         extensions={"code": "INPUT_ERROR", "inputObjectType": self.__strawberry_definition__.name}
       )
 
+
 @strawberry.type
 class FormulaCreatePayload:
   formula: FormulaType | None
   feedback: Feedback
+
 
 @strawberry.type
 class FormulaDeletePayload:
   deleted_slug: str | None
   deleted_full_name: str | None
   feedback: Feedback
+
 
 @strawberry.input
 class FormulaUpdateInput:
@@ -209,11 +233,13 @@ class FormulaUpdateInput:
   target_vg: Optional[float] = strawberry.UNSET
   target_pg: Optional[float] = strawberry.UNSET
 
+
 @strawberry.type
 class FormulaUpdatePayload:
   formula: FormulaType | None
   feedback: Feedback
-  
+
+
 @strawberry.type
 class FormulaFlavoringType(relay.Node):
   id: relay.NodeID[str]
@@ -234,6 +260,7 @@ class FormulaFlavoringType(relay.Node):
     from api_graphql.types.flavoring_option import FlavoringOptionType
     return FlavoringOptionType.from_model(self._model.flavoring_option)
 
+
 @strawberry.input
 class FormulaFlavoringIdentifierInput:
   id: relay.GlobalID
@@ -242,21 +269,25 @@ class FormulaFlavoringIdentifierInput:
   def query_condition(self):
     return Flavoring.id == self.id.node_id
 
+
 @strawberry.input
 class FormulaFlavoringInput:
   flavoring_option_identifier: FlavoringOptionIdentifierInput
   ratio: float
+
 
 @strawberry.type
 class FormulaFlavoringAddPayload:
   formula_flavoring: FormulaFlavoringType | None
   feedback: Feedback
 
+
 @strawberry.type
 class FormulaFlavoringsBulkAddPayload:
   formula_flavorings: list[FormulaFlavoringAddPayload]
   feedback: Feedback
-  
+
+
 @strawberry.type
 class FormulaFlavoringRemovePayload:
   removed_slug: str | None
@@ -264,11 +295,13 @@ class FormulaFlavoringRemovePayload:
   removed_ratio: float | None
   feedback: Feedback
 
+
 @strawberry.type
 class FormulaFlavoringsBulkRemovePayload:
   formula_flavorings: list[FormulaFlavoringRemovePayload]
   feedback: Feedback
-  
+
+
 @strawberry.type
 class FormulaNicBaseType(relay.Node):
   id: relay.NodeID[str]
@@ -289,6 +322,7 @@ class FormulaNicBaseType(relay.Node):
     from api_graphql.types.nic_base_option import NicBaseOptionType
     return NicBaseOptionType.from_model(self._model.nic_base_option)
 
+
 @strawberry.input
 class FormulaNicBaseIdentifierInput:
   id: relay.GlobalID
@@ -296,34 +330,40 @@ class FormulaNicBaseIdentifierInput:
   @property
   def query_condition(self):
     return NicBase.id == self.id.node_id
-  
+
+ 
 @strawberry.input
 class FormulaNicBaseInput:
   nic_base_option_identifier: NicBaseOptionIdentifierInput
   ratio: float
+
 
 @strawberry.type
 class FormulaNicBasesSetPayload:
   formula_nic_bases: list[FormulaNicBaseType] | None
   feedback: Feedback
 
+
 @strawberry.type
 class FormulaNicBaseAddPayload:
   formula_nic_base: FormulaNicBaseType | None
   feedback: Feedback
-  
+
+
 @strawberry.type
 class FormulaNicBasesBulkAddPayload:
   formula_nic_bases: list[FormulaNicBaseAddPayload]
   feedback: Feedback
-  
+
+
 @strawberry.type
 class FormulaNicBaseRemovePayload:
   removed_code: str | None
   removed_name: str | None
   removed_ratio: float | None
   feedback: Feedback
-  
+
+
 @strawberry.type
 class FormulaNicBasesBulkRemovePayload:
   formula_nic_bases: list[FormulaNicBaseRemovePayload]

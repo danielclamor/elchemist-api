@@ -270,6 +270,8 @@ class Formula(Base):
   updated_at: Mapped[datetime] = mapped_column(
     DateTime(timezone=True), server_default=func.now(), onupdate=func.now()
   )
+  
+  # --- RELATIONSHIPS ---
 
   nic_bases: Mapped[list["NicBase"]] = relationship(
     back_populates="formula", cascade="all, delete-orphan"
@@ -282,6 +284,8 @@ class Formula(Base):
   batches: Mapped[list["Batch"]] = relationship(back_populates="formula", passive_deletes=True)
   flavor: Mapped["Flavor"] = relationship(back_populates="formulas", lazy="joined")
 
+  # --- HELPERS FROM FLAVOR --- 
+  
   @property
   def brand(self) -> str:
     return self.flavor.brand
@@ -294,13 +298,15 @@ class Formula(Base):
   def nic_type(self) -> NicType:
     return self.flavor.nic_type
 
-  @property
-  def nic_base_vg(self) -> float:
-    return float(sum((b.ratio for b in self.nic_bases if b.is_vg), Decimal("0")))
+  # --- CALCULATED HELPERS --- 
   
   @property
-  def nic_base_pg(self) -> float:
-    return float(sum((b.ratio for b in self.nic_bases if not b.is_vg), Decimal("0")))
+  def nic_base_vg(self) -> Decimal:
+    return sum((b.ratio for b in self.nic_bases if b.is_vg), Decimal("0.00"))
+  
+  @property
+  def nic_base_pg(self) -> Decimal:
+    return sum((b.ratio for b in self.nic_bases if not b.is_vg), Decimal("0.00"))
 
   @property
   def available_premix_ml(self) -> Decimal:
@@ -312,7 +318,7 @@ class Formula(Base):
     """Dynamic replacement for the removed is_pre_mix boolean column."""
     return self.available_premix_ml > Decimal("0")
   
-  def compute_target_nic_str(self, custom_nic_level_mg: Decimal | float | None = None) -> float:
+  def compute_target_nic_str(self, custom_nic_level_mg: Decimal | float | None = None) -> Decimal:
     """
     Returns the target_nic_str ratio for a given custom nic level (mg/mL):
     - Legacy 'is_old_mix' formula: (nic_level_mg / 2.5) / 100  (e.g., 5mg -> 0.020000)
@@ -320,9 +326,9 @@ class Formula(Base):
     - No custom nic level provided: returns the formula's own fixed target_nic_str.
     """
     if custom_nic_level_mg is None:
-      return float(self.target_nic_str)
+      return Decimal(self.target_nic_str)
 
-    nic_level_mg = float(custom_nic_level_mg)
+    nic_level_mg = Decimal(custom_nic_level_mg)
     if self.is_old_mix:
       return round((nic_level_mg / 2.5) / 100.0, 6)
 
