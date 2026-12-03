@@ -315,7 +315,7 @@ def adjust_order_quantity(
     select(Order)
     .options(*_order_load_options())
     .where(identifier.query_condition)
-    .with_for_update()
+    .with_for_update(of=Order)
   )
   
   if order is None:
@@ -531,7 +531,7 @@ def cancel_order(
     select(Order)
     .options(*_order_load_options())
     .where(identifier.query_condition)
-    .with_for_update()
+    .with_for_update(of=Order)
   )
   
   if order is None:
@@ -605,7 +605,7 @@ def uncancel_order(
     select(Order)
     .options(*_order_load_options())
     .where(identifier.query_condition)
-    .with_for_update()
+    .with_for_update(of=Order)
   )
 
   if order is None:
@@ -716,7 +716,7 @@ def archive_order(
     select(Order)
     .options(*_order_load_options())
     .where(identifier.query_condition)
-    .with_for_update()
+    .with_for_update(of=Order)
   )
 
   if order is None:
@@ -781,7 +781,7 @@ def unarchive_order(
     select(Order)
     .options(*_order_load_options())
     .where(identifier.query_condition)
-    .with_for_update()
+    .with_for_update(of=Order)
   )
 
   if order is None:

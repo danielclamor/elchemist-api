@@ -298,7 +298,7 @@ def mark_fulfillment_labeled(
       selectinload(Fulfillment.pump_logs),
     )
     .where(identifier.query_condition)
-    .with_for_update()
+    .with_for_update(of=Fulfillment)
   )
   
   if fulfillment is None:

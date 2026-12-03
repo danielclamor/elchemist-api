@@ -196,7 +196,7 @@ def create_batch(
         selectinload(Fulfillment.pump_logs),
       )
       .where(or_(*conditions))
-      .with_for_update()
+      .with_for_update(of=Fulfillment)
     ).unique().all()
     
     if len(fetched_fulfillments) != len(fulfillment_identifiers):
@@ -470,7 +470,7 @@ def set_batch_volume_ml(
     select(Batch)
     .options(*_batch_load_options())
     .where(identifier.query_condition)
-    .with_for_update()
+    .with_for_update(of=Batch)
   )
   
   if batch is None:
@@ -567,7 +567,7 @@ def mark_batch_mixed(
       .selectinload(Order.batch_fulfillments),
     )
     .where(Batch.id == id)
-    .with_for_update()
+    .with_for_update(of=Batch)
   )
   
   if batch is None:
@@ -681,7 +681,7 @@ def mark_batch_depleted(
     select(Batch)
     .options(*_batch_load_options())
     .where(identifier.query_condition)
-    .with_for_update()
+    .with_for_update(of=Batch)
   )
   if batch is None:
     return BatchUpdatePayload(
@@ -727,7 +727,7 @@ def delete_batch(
       selectinload(Batch.order_fulfillments).selectinload(Fulfillment.pump_logs),
     )
     .where(identifier.query_condition)
-    .with_for_update()
+    .with_for_update(of=Batch)
   )
   if batch is None:
     return BatchDeletePayload(
@@ -801,7 +801,7 @@ def adjust_batch_remaining_ml(
     select(Batch)
     .options(*_batch_load_options())
     .where(identifier.query_condition)
-    .with_for_update()
+    .with_for_update(of=Batch)
   )
   if batch is None:
     return BatchUpdatePayload(
@@ -861,7 +861,7 @@ def set_batch_mix_overrides(
     select(Batch)
     .options(*_batch_load_options())
     .where(identifier.query_condition)
-    .with_for_update()
+    .with_for_update(of=Batch)
   )
   if batch is None:
     return BatchUpdatePayload(
