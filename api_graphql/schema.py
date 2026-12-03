@@ -664,10 +664,17 @@ class Mutation:
 
   @strawberry.mutation
   def batch_mark_mixed(
-    self, info: strawberry.Info, identifier: BatchIdentifierInput,
+    self, info: strawberry.Info, id: relay.GlobalID,
   ) -> BatchUpdatePayload:
     db = info.context["db"]
-    return mark_batch_mixed(db=db, identifier=identifier)
+    type_name = id.type_name
+    expected_name = BatchType.__strawberry_definition__.name
+    if type_name != expected_name:
+      raise GraphQLError(
+        f"Expected {expected_name} ID, got {type_name} ID",
+        extensions={"code": "INPUT_ERROR", "inputObjectType": self.__strawberry_definition__.name}
+      )
+    return mark_batch_mixed(db=db, id=id)
 
   @strawberry.mutation
   def batch_mark_depleted(
