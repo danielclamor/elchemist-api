@@ -571,7 +571,7 @@ class Order(Base):
     Index(
       "ix_orders_active",
       "created_at",
-      postgresql_where=text("is_archived = false"),
+      postgresql_where=text("closed_at IS NULL"),
     ),
     CheckConstraint(
       # "custom_nic_level IS NULL OR (custom_nic_level >= 0 AND custom_nic_level <= 20)",
@@ -592,9 +592,9 @@ class Order(Base):
   status: Mapped[OrderStatus] = mapped_column(order_status_enum, default=OrderStatus.PENDING)
   is_priority: Mapped[bool] = mapped_column(Boolean, default=False)
   is_overrun: Mapped[bool] = mapped_column(Boolean, default=False, server_default=text("false"))
-  is_archived: Mapped[bool] = mapped_column(Boolean, default=False)
-  is_canceled: Mapped[bool] = mapped_column(Boolean, default=False)
 
+  closed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+  canceled_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
   created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
   updated_at: Mapped[datetime] = mapped_column(
     DateTime(timezone=True), server_default=func.now(), onupdate=func.now()
@@ -615,6 +615,15 @@ class Order(Base):
     cascade="all, delete-orphan",
     order_by=lambda: (OrderActivityLog.triggered_at, OrderActivityLog.id),
   )
+  
+  # --- IDENTIFYING HELPERS ---
+  @property
+  def is_canceled(self) -> bool:
+    return True if self.canceled_at is not None else False
+  
+  @property
+  def is_closed(self) -> bool:
+    return True if self.closed_at is not None else False
 
   # --- NICOTINE & VOLUME HELPERS ---
   @property
