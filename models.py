@@ -904,7 +904,7 @@ class Batch(Base):
     reserved = sum(
       (f.quantity - f.pumped_quantity) * f.order.eliquid.bottle_size.ml
       for f in self.order_fulfillments
-      if not f.order.is_canceled and f.pumped_quantity < f.quantity
+      if f.order is not None and not f.order.is_canceled and f.pumped_quantity < f.quantity
     )
     return Decimal(reserved)
 
