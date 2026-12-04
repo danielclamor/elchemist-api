@@ -407,7 +407,7 @@ class Query:
   def batches(
     self,
     info: strawberry.Info,
-    include_archived: bool = False,
+    include_depleted: bool = False,
     only_available_premix: bool = False,
     formula_identifier: Optional[FormulaIdentifierInput] = None,
   ) -> List[BatchType]:
@@ -416,7 +416,7 @@ class Query:
       BatchType.from_model(b)
       for b in get_all_batches(
         db=db,
-        include_archived=include_archived,
+        include_depleted=include_depleted,
         only_available_premix=only_available_premix,
         formula_identifier=formula_identifier,
       )

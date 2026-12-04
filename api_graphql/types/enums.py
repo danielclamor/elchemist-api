@@ -78,11 +78,6 @@ class MixSessionStatusEnum(enum.Enum):
   MIXED = "mixed"
   
 @strawberry.enum
-class BatchStatusEnum(enum.Enum):
-  IN_PROGRESS = "in_progress"
-  MIXED = "mixed"
-  
-@strawberry.enum
 class FulfillmentStatusEnum(enum.Enum):
   NEEDS_MIXING = "needs_mixing"
   MIXING = "mixing"

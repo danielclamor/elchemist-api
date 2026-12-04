@@ -5,7 +5,6 @@ from decimal import Decimal
 
 import logging
 
-import uuid
 from zoneinfo import ZoneInfo
 
 from typing import Optional, TYPE_CHECKING
@@ -15,7 +14,7 @@ from sqlalchemy.dialects.postgresql import insert
 import strawberry
 from strawberry import relay
 
-from api_graphql.resolvers.fulfillment import allocate_demand_to_fulfillments, release_demand_from_fulfillments, sync_fulfillment_and_order_status
+from api_graphql.resolvers.fulfillment import release_demand_from_fulfillments, sync_fulfillment_and_order_status
 from api_graphql.resolvers.recipe import build_mix_parameters, build_recipe, parse_mix_overrides
 from api_graphql.resolvers.utils import convert_strawberry_input_to_dict, get_today
 from api_graphql.types.batch import (
@@ -30,7 +29,6 @@ from api_graphql.types.feedback import Feedback, FeedbackStatusEnum
 
 from sqlalchemy.orm import (
   Session,
-  contains_eager, 
   joinedload, 
   selectinload,
 )
@@ -40,7 +38,6 @@ from sqlalchemy.exc import IntegrityError, SQLAlchemyError
 from models import (
   Batch,
   BatchCounter,
-  BatchStatus,
   Eliquid, 
   Flavoring, 
   Formula, 
@@ -86,16 +83,16 @@ def _generate_batch_code(datetime: datetime, suffix: Optional[str] = "") -> str:
 
 def _filter_batches(
   stmt, 
-  include_archived: bool = False,
+  include_depleted: bool = False,
   only_available_premix: bool = False,
   formula_identifier: Optional["FormulaIdentifierInput"] = None,
 ):
-  if not include_archived:
-    stmt = stmt.where(Batch.is_archived.is_(False))
+  if not include_depleted:
+    stmt = stmt.where(Batch.depleted_at.is_not(None))
   if only_available_premix:
     stmt = stmt.where(
-      Batch.status == BatchStatus.MIXED,
-      Batch.is_depleted.is_(False),
+      Batch.mixed_at.is_not(None),
+      Batch.depleted_at.is_(None),
       Batch.physical_remaining_ml > 0,
     )
   if formula_identifier not in (None, strawberry.UNSET):
@@ -106,7 +103,7 @@ def _filter_batches(
 
 def get_all_batches(
   db: Session,
-  include_archived: bool = False,
+  include_depleted: bool = False,
   only_available_premix: bool = False,
   formula_identifier: Optional["FormulaIdentifierInput"] = None,
 ) -> list[Batch]:
@@ -116,7 +113,7 @@ def get_all_batches(
     .options(*_batch_load_options())
     .order_by(
       case(
-        (Batch.status != BatchStatus.IN_PROGRESS, 1),
+        (Batch.mixed_at.is_not(None), 1),
         else_=0,
       ),
       Formula.name.asc(),
@@ -126,7 +123,7 @@ def get_all_batches(
   
   stmt = _filter_batches(
     stmt, 
-    include_archived,
+    include_depleted,
     only_available_premix,
     formula_identifier
   )
@@ -324,7 +321,6 @@ def create_batch(
       formula_id=formula.id,
       formula_name_snapshot=formula.name,
       target_nic_str=resolved_target_nic_str,
-      status=BatchStatus.IN_PROGRESS,
     )
     db.add(batch)
     db.flush()
@@ -430,13 +426,10 @@ def import_existing_batch(
       formula_id=formula.id,
       formula_name_snapshot=formula.name,
       target_nic_str=formula.target_nic_str,
-      status=BatchStatus.MIXED,
       recipe_snapshot=convert_strawberry_input_to_dict(recipe),
       batch_volume_ml=Decimal(str(total_vol)),
       batch_weight_g=Decimal(str(recipe.total_weight_g)),
       physical_remaining_ml=Decimal(str(physical_remaining_ml)),
-      is_depleted=False,
-      is_archived=False,
       mixed_at=mixed_timestamp,
     )
     db.add(batch)
@@ -484,13 +477,13 @@ def set_batch_volume_ml(
       ),
     )
   
-  if batch.status != BatchStatus.IN_PROGRESS:
+  if batch.is_mixed:
     db.rollback()
     return BatchUpdatePayload(
       batch=None,
       feedback=Feedback(
         status=FeedbackStatusEnum.FAILED,
-        message=f"Batch {batch.batch_number} is {batch.status.value}; volume can no longer be changed.",
+        message=f"Batch {batch.batch_number} is already mixed; volume can no longer be changed.",
       ),
     )
   
@@ -538,20 +531,6 @@ def set_batch_volume_ml(
     batch=BatchType.from_model(updated_batch),
     feedback=Feedback(status=FeedbackStatusEnum.SUCCESS, message=None),
   )
-
-
-ALLOWED_BATCH_TRANSITIONS = {
-  BatchStatus.IN_PROGRESS: {BatchStatus.MIXED},
-  BatchStatus.MIXED: set(),
-}
-
-
-def change_batch_status(batch: Batch, new_status: BatchStatus) -> None:
-  if batch.is_archived:
-    raise ValueError("Cannot change the status of an archived Batch.")
-  if new_status not in ALLOWED_BATCH_TRANSITIONS[batch.status]:
-    raise ValueError(f"Cannot change Batch from {batch.status.name} to {new_status.name}.")
-  batch.status = new_status
 
 
 def mark_batch_mixed(
@@ -629,13 +608,10 @@ def mark_batch_mixed(
     batch.batch_number = f"{_generate_batch_code(datetime=now)}-{counter.last_number:02d}"
     batch.recipe_snapshot = convert_strawberry_input_to_dict(recipe)
     batch.batch_weight_g = Decimal(str(recipe.total_weight_g))
+    
     batch.mixed_at = now.astimezone(ZoneInfo("UTC"))
     
     batch.physical_remaining_ml = batch.batch_volume_ml
-    batch.is_depleted = False
-    batch.is_archived = False
-    
-    change_batch_status(batch, BatchStatus.MIXED)
     
     for fulfillment in batch.order_fulfillments:
       sync_fulfillment_and_order_status(db=db, fulfillment=fulfillment)
@@ -691,14 +667,15 @@ def mark_batch_depleted(
       feedback=Feedback(status=FeedbackStatusEnum.FAILED, message="Batch not found."),
     )
 
-  if batch.status != BatchStatus.MIXED:
+  if not batch.is_mixed:
     return BatchUpdatePayload(
       batch=None,
-      feedback=Feedback(status=FeedbackStatusEnum.FAILED, message="Only MIXED batches can be marked depleted."),
+      feedback=Feedback(status=FeedbackStatusEnum.FAILED, message="Only mixed batches can be marked depleted."),
     )
 
-  batch.is_depleted = True
-  batch.is_archived = True
+  updated_at_utc = get_today("UTC")
+  batch.depleted_at = updated_at_utc
+  batch.updated_at = updated_at_utc
   db.commit()
 
   updated_batch = get_batch(
@@ -740,13 +717,13 @@ def delete_batch(
       )
     )
 
-  if batch.status != BatchStatus.IN_PROGRESS:
+  if len(batch.order_fulfillments) > 0 or len(batch.pump_logs) > 0:
     db.rollback()
     return BatchDeletePayload(
       deleted_batch_number=None,
       feedback=Feedback(
         status=FeedbackStatusEnum.FAILED,
-        message=f"Batch {batch.batch_number} is {batch.status.value} and cannot be deleted.",
+        message=f"Batch {(batch.batch_number or batch.id)} already has fulfillment history and cannot be deleted.",
       )
     )
 
@@ -811,12 +788,12 @@ def adjust_batch_remaining_ml(
       feedback=Feedback(status=FeedbackStatusEnum.FAILED, message="Batch not found."),
     )
 
-  if batch.status != BatchStatus.MIXED:
+  if not batch.is_mixed:
     return BatchUpdatePayload(
       batch=None,
       feedback=Feedback(
         status=FeedbackStatusEnum.FAILED,
-        message="Only MIXED batches have physical shelf volume.",
+        message="Only mixed batches have physical shelf volume.",
       ),
     )
 
@@ -825,11 +802,11 @@ def adjust_batch_remaining_ml(
     batch.physical_remaining_ml = new_vol
 
     if new_vol > Decimal("0"):
-      batch.is_depleted = False
-      batch.is_archived = False
+      batch.depleted_at = None
     else:
-      batch.is_depleted = True
-      batch.is_archived = True
+      updated_at_utc = get_today("UTC")
+      batch.depleted_at = updated_at_utc
+      batch.updated_at = updated_at_utc
 
     if new_vol < batch.reserved_volume_ml:
       release_demand_from_fulfillments(db=db, batch=batch, target_remaining_ml=new_vol)
@@ -874,12 +851,12 @@ def set_batch_mix_overrides(
       feedback=Feedback(status=FeedbackStatusEnum.FAILED, message="Batch not found."),
     )
 
-  if batch.status != BatchStatus.IN_PROGRESS:
+  if batch.is_mixed:
     return BatchUpdatePayload(
       batch=None,
       feedback=Feedback(
         status=FeedbackStatusEnum.FAILED,
-        message="Cannot edit overrides after a Batch is marked mixed.",
+        message="Cannot edit overrides after a Batch is mixed.",
       ),
     )
 
@@ -969,12 +946,12 @@ def assign_fulfillments_to_batch(
       ),
     )
 
-  if batch.is_archived or batch.is_depleted:
+  if batch.is_depleted:
     return BatchUpdatePayload(
       batch=None,
       feedback=Feedback(
         status=FeedbackStatusEnum.FAILED,
-        message="Cannot assign orders to an archived or depleted batch.",
+        message="Cannot assign orders to a depleted batch.",
       ),
     )
 
@@ -1063,7 +1040,7 @@ def assign_fulfillments_to_batch(
       )
 
   # If batch is already MIXED, verify enough unreserved shelf liquid exists
-  if batch.status == BatchStatus.MIXED:
+  if batch.is_mixed:
     needed_ml = sum(Decimal(f.volume_ml) for f in fetched_fulfillments)
     if needed_ml > batch.unreserved_volume_ml:
       return BatchUpdatePayload(

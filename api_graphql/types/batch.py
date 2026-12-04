@@ -24,13 +24,11 @@ class BatchType(relay.Node):
   batch_number: str | None
   formula_name_snapshot: str | None
   target_nic_str: float | None
-  status: BatchStatusEnum
   batch_volume_ml: float | None
   batch_weight_g: float | None
   physical_remaining_ml: float | None
-  is_depleted: bool
   mixed_at: datetime | None
-  is_archived: bool
+  depleted_at: datetime | None
   created_at: datetime
   updated_at: datetime
   
@@ -43,17 +41,24 @@ class BatchType(relay.Node):
       batch_number=b.batch_number,
       formula_name_snapshot=b.formula_name_snapshot,
       target_nic_str=float(b.target_nic_str) if b.target_nic_str is not None else None,
-      status=BatchStatusEnum[b.status.name],
       batch_volume_ml=float(b.batch_volume_ml) if b.batch_volume_ml is not None else None,
       batch_weight_g=float(b.batch_weight_g) if b.batch_weight_g is not None else None,
       physical_remaining_ml=float(b.physical_remaining_ml) if b.physical_remaining_ml is not None else None,
-      is_depleted=b.is_depleted,
       mixed_at=b.mixed_at,
-      is_archived=b.is_archived,
+      depleted_at=b.depleted_at,
       created_at=b.created_at,
       updated_at=b.updated_at, 
       _model=b,     
     )
+  
+  # --- IDENTIFYING HELPERS ---
+  @strawberry.field
+  def is_mixed(self) -> bool:
+    return self._model.is_mixed
+  
+  @strawberry.field
+  def is_depleted(self) -> bool:
+    return self._model.is_depleted
     
   # --- CUSTOM MIX HELPER ---
   @strawberry.field

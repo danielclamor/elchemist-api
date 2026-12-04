@@ -208,8 +208,8 @@ def allocate_demand_to_fulfillments(
       .options(selectinload(Batch.order_fulfillments).joinedload(Fulfillment.order))
       .where(
         Batch.formula_id == eliquid.formula_id,
-        Batch.status == BatchStatus.MIXED,
-        Batch.is_depleted.is_(False),
+        Batch.mixed_at.is_not(None),
+        Batch.depleted_at.is_(None),
         Batch.physical_remaining_ml > 0,
       )
       .order_by(Batch.mixed_at.asc(), Batch.created_at.asc())
