@@ -703,7 +703,7 @@ class OrderActivityLog(Base):
 
 class FulfillmentStatus(enum.Enum):
   NEEDS_MIXING = "needs_mixing"       # batch_id IS NULL (waiting in mixing queue)
-  MIXING = "mixing"                   # assigned to a Batch with BatchStatus.IN_PROGRESS
+  MIXING = "mixing"                   # assigned to a Batch with Batch.is_mixed
   READY_TO_PUMP = "ready_to_pump"     # Batch is MIXED (or pulled from premix), pumped_quantity < quantity
   PUMPING = "pumping"                 # operator clicked "Start Pumping" (open PumpLog with pumped_at IS NULL)
   PUMPED = "pumped"                   # pumped_quantity == quantity, waiting to be labeled

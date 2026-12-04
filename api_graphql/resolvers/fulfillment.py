@@ -29,7 +29,6 @@ from api_graphql.types.fulfillment import (
 
 from models import (
   Batch, 
-  BatchStatus, 
   FulfillmentStatus, 
   NicLevel, 
   Order, 
@@ -108,7 +107,7 @@ def sync_fulfillment_and_order_status(
   
   if fulfillment.batch_id is None or fulfillment.batch is None:
     fulfillment.status = FulfillmentStatus.NEEDS_MIXING
-  elif fulfillment.batch.status == BatchStatus.IN_PROGRESS:
+  elif not fulfillment.batch.is_mixed:
     fulfillment.status = FulfillmentStatus.MIXING
   elif has_active_pump:
     fulfillment.status = FulfillmentStatus.PUMPING

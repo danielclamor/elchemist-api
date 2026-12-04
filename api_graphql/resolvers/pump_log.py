@@ -29,7 +29,6 @@ from api_graphql.types.pump_log import (
 )
 from models import (
   Batch,
-  BatchStatus,
   Eliquid,
   Fulfillment,
   FulfillmentStatus,
@@ -166,7 +165,7 @@ def start_pump_run(
     .where(batch_identifier.query_condition)
     .with_for_update(of=Batch)
   )
-  if batch is None or batch.status != BatchStatus.MIXED:
+  if batch is None or not batch.is_mixed:
     return PumpLogCreatePayload(
       pump_log=None,
       feedback=Feedback(status=FeedbackStatusEnum.FAILED, message="Selected batch is not ready for pumping."),
@@ -506,7 +505,7 @@ def pump_extra_eliquid_from_batch(
     .where(batch_identifier.query_condition)
     .with_for_update(of=Batch)
   )
-  if batch is None or batch.status != BatchStatus.MIXED:
+  if batch is None or not batch.is_mixed:
     return PumpLogCreatePayload(
       pump_log=None,
       feedback=Feedback(status=FeedbackStatusEnum.FAILED, message="Batch is not ready for pumping."),

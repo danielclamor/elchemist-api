@@ -8,9 +8,8 @@ import strawberry
 
 from strawberry import relay
 
-from api_graphql.types.enums import BatchStatusEnum
 from api_graphql.types.feedback import Feedback
-from models import Batch, BatchStatus
+from models import Batch
 
 if TYPE_CHECKING:
   from api_graphql.types.formula import FormulaType
@@ -92,7 +91,7 @@ class BatchType(relay.Node):
   def recipe(self) -> Annotated["RecipeType", strawberry.lazy("api_graphql.types.recipe")] | None:
     from api_graphql.types.recipe import RecipeType
     m = self._model
-    if m.status == BatchStatus.MIXED and m.recipe_snapshot:
+    if m.is_mixed and m.recipe_snapshot:
       return RecipeType.from_snapshot(m.recipe_snapshot)
     if m.formula is None:
       return None
