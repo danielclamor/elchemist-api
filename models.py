@@ -756,6 +756,7 @@ class Fulfillment(Base):
   pumped_quantity: Mapped[int] = mapped_column(Integer, default=0, server_default=text("0"), nullable=False)
   labeled_quantity: Mapped[int] = mapped_column(Integer, default=0, server_default=text("0"), nullable=False)
 
+  fulfilled_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=True)
   created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
   updated_at: Mapped[datetime] = mapped_column(
     DateTime(timezone=True), server_default=func.now(), onupdate=func.now()
