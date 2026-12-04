@@ -58,11 +58,11 @@ class OrderType(relay.Node):
   # --- IDENTIFYING HELPERS ---
   @strawberry.field
   def is_canceled(self) -> bool:
-    return self._model.canceled_at
+    return self._model.is_canceled
   
   @strawberry.field
   def is_closed(self) -> bool:
-    return self._model.closed_at
+    return self._model.is_closed
     
   # --- RELATIONSHIPS ---
   @strawberry.field
