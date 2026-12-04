@@ -30,8 +30,8 @@ class OrderType(relay.Node):
   status: OrderStatusEnum
   is_priority: bool
   is_overrun: bool
-  closed_at: datetime
-  canceled_at: datetime
+  closed_at: datetime | None
+  canceled_at: datetime | None
   created_at: datetime
   updated_at: datetime
   
