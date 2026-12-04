@@ -30,8 +30,8 @@ class OrderType(relay.Node):
   status: OrderStatusEnum
   is_priority: bool
   is_overrun: bool
-  is_archived: bool
-  is_canceled: bool
+  closed_at: datetime
+  canceled_at: datetime
   created_at: datetime
   updated_at: datetime
   
@@ -48,12 +48,21 @@ class OrderType(relay.Node):
       status=OrderStatusEnum[o.status.name],
       is_priority=o.is_priority,
       is_overrun=o.is_overrun,
-      is_canceled=o.is_canceled,
-      is_archived=o.is_archived,
+      closed_at=o.closed_at,
+      canceled_at=o.canceled_at,
       created_at=o.created_at,
       updated_at=o.updated_at,
       _model=o,
     )
+    
+  # --- IDENTIFYING HELPERS ---
+  @strawberry.field
+  def is_canceled(self) -> bool:
+    return self._model.canceled_at
+  
+  @strawberry.field
+  def is_closed(self) -> bool:
+    return self._model.closed_at
     
   # --- RELATIONSHIPS ---
   @strawberry.field

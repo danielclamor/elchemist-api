@@ -70,7 +70,7 @@ from api_graphql.resolvers.nic_base_option import (
 )
 from api_graphql.resolvers.order import (
   adjust_order_quantity,
-  archive_order,
+  close_order,
   cancel_order,
   create_order,
   delete_order,
@@ -78,7 +78,7 @@ from api_graphql.resolvers.order import (
   get_order,
   get_order_status_counts,
   reallocate_order_demand,
-  unarchive_order,
+  reopen_order,
   uncancel_order,
 )
 from api_graphql.resolvers.pump_log import (
@@ -348,9 +348,9 @@ class Query:
     self,
     info: strawberry.Info,
     status: Optional[OrderStatusEnum] = None,
+    include_closed: bool = False,
     created_from: Optional[datetime] = None,
     created_to: Optional[datetime] = None,
-    include_archived: bool = False,
   ) -> List[OrderType]:
     db = info.context["db"]
     model_status = OrderStatus[status.name] if status else None
@@ -359,7 +359,7 @@ class Query:
       for o in get_all_orders(
         db=db, 
         status=model_status, 
-        include_archived=include_archived,
+        include_closed=include_closed,
         created_from=created_from, 
         created_to=created_to
       )
@@ -771,18 +771,18 @@ class Mutation:
     return uncancel_order(db=db, identifier=identifier)
   
   @strawberry.mutation
-  def order_archive(
+  def order_close(
     self, info: strawberry.Info, identifier: OrderIdentifierInput,
   ) -> OrderUpdatePayload:
     db = info.context["db"]
-    return archive_order(db=db, identifier=identifier)
+    return close_order(db=db, identifier=identifier)
   
   @strawberry.mutation
-  def order_unarchive(
+  def order_reopen(
     self, info: strawberry.Info, identifier: OrderIdentifierInput,
   ) -> OrderUpdatePayload:
     db = info.context["db"]
-    return unarchive_order(db=db, identifier=identifier)
+    return reopen_order(db=db, identifier=identifier)
 
   @strawberry.mutation
   def order_delete(

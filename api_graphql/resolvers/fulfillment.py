@@ -50,19 +50,19 @@ logger = logging.getLogger(__name__)
 def _filter_fulfillments(
   stmt,
   statuses: list[FulfillmentStatus],
-  include_archived_order: bool = False,
+  include_closed_order: bool = False,
 ):
   if len(statuses) > 0:
     stmt = stmt.where(Fulfillment.status.in_(statuses))
-  if not include_archived_order:
-    stmt = stmt.where(Order.is_archived.is_(False))
+  if not include_closed_order: # exclude closed orders
+    stmt = stmt.where(Order.closed_at.is_not(None))
   return stmt
 
 
 def get_fulfillments(
   db: Session,
   statuses: list[FulfillmentStatus],
-  include_order_is_archived: bool = False,
+  include_closed_order: bool = False,
 ) -> list[Fulfillment]:
   stmt = (
     select(Fulfillment)
@@ -78,7 +78,7 @@ def get_fulfillments(
   stmt = _filter_fulfillments(
     stmt, 
     statuses, 
-    include_order_is_archived, 
+    include_closed_order, 
   ).order_by(Order.is_priority.desc(), Fulfillment.created_at.asc())
   
   return db.scalars(stmt).unique().all()
@@ -166,9 +166,9 @@ def sync_fulfillment_and_order_status(
       new_value=new_status.name,
     )
     
-    if new_status == OrderStatus.FULFILLED and not order.is_archived:
-      order.is_archived = True
+    if new_status == OrderStatus.FULFILLED and not order.is_closed:
       updated_at_utc = get_today("UTC")
+      order.closed_at = updated_at_utc
       order.updated_at = updated_at_utc
       
       create_order_activity_log(

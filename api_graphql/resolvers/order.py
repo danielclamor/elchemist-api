@@ -70,14 +70,14 @@ def _order_load_options():
 def _filter_orders(
   stmt, 
   status: Optional[OrderStatus] = None, 
-  include_archived: Optional[bool] = False,
+  include_closed: Optional[bool] = False,
   created_from: Optional[datetime] = None, 
   created_to: Optional[datetime] = None,
 ):
   if status is not None:
     stmt = stmt.where(Order.status == status)
-  if not include_archived:
-    stmt = stmt.where(Order.is_archived.is_(False))
+  if not include_closed:
+    stmt = stmt.where(Order.closed_at.is_not(None))
   if created_from is not None:
     stmt = stmt.where(Order.created_at >= created_from)
   if created_to is not None:
@@ -87,7 +87,7 @@ def _filter_orders(
 def get_all_orders(
   db: Session, 
   status: Optional[OrderStatus] = None, 
-  include_archived: Optional[bool] = False,
+  include_closed: Optional[bool] = False,
   created_from: Optional[datetime] = None, 
   created_to: Optional[datetime] = None,
 ) -> list[Order]:
@@ -98,7 +98,7 @@ def get_all_orders(
   stmt = _filter_orders(
     stmt, 
     status=status, 
-    include_archived=include_archived,
+    include_closed=include_closed,
     created_from=created_from, 
     created_to=created_to
   ).order_by(Order.created_at.desc(), Order.id)
@@ -337,12 +337,12 @@ def adjust_order_quantity(
       )
     )
   
-  if order.is_archived:
+  if order.is_closed:
     return OrderUpdatePayload(
       order=None,
       feedback=Feedback(
         status=FeedbackStatusEnum.FAILED,
-        message=f"Cannot edit quantity of an archived order."
+        message=f"Cannot edit quantity of a closed order."
       )
     )
 
@@ -510,8 +510,12 @@ def toggle_order_canceled(
 ) -> None:
   if order.is_canceled != is_canceled:
     old_value = order.is_canceled
-    order.is_canceled = is_canceled
     updated_at_utc = get_today("UTC")
+    if is_canceled:
+      order.canceled_at = updated_at_utc
+    else:
+      order.canceled_at = None
+      
     order.updated_at = updated_at_utc
     
     create_order_activity_log(
@@ -553,12 +557,12 @@ def cancel_order(
       ),
     )
   
-  if order.is_archived:
+  if order.is_closed:
     return OrderUpdatePayload(
       order=OrderType.from_model(order),
       feedback=Feedback(
         status=FeedbackStatusEnum.CANCELLED,
-        message="Archived order can't be canceled.",
+        message="Closed order can't be canceled.",
       ),
     )
   
@@ -578,7 +582,7 @@ def cancel_order(
   
   try:
     toggle_order_canceled(db=db, order=order, is_canceled=True)
-    toggle_order_archived(db=db, order=order, is_archived=True)
+    toggle_order_closed(db=db, order=order, is_closed=True)
     for split in list(order.batch_fulfillments):
       if split.batch is not None and split in split.batch.order_fulfillments:
         split.batch.order_fulfillments.remove(split)
@@ -639,12 +643,12 @@ def uncancel_order(
       ),
     )
 
-  # if order.is_archived:
+  # if order.is_closed:
   #   return OrderUpdatePayload(
   #     order=None,
   #     feedback=Feedback(
   #       status=FeedbackStatusEnum.FAILED,
-  #       message="Cannot uncancel an archived order; unarchive it first.",
+  #       message="Cannot uncancel a closed order; re-open it first.",
   #     ),
   #   )
 
@@ -661,8 +665,8 @@ def uncancel_order(
   remaining_needed = max((order.ordered_quantity or 0) - already_pumped, 0)
 
   try:
-    if order.is_archived:
-      toggle_order_archived(db=db, order=order, is_archived=False)
+    if order.is_closed:
+      toggle_order_closed(db=db, order=order, is_closed=False)
     toggle_order_canceled(db=db, order=order, is_canceled=False)
 
     if remaining_needed > 0:
@@ -701,15 +705,18 @@ def uncancel_order(
     ),
   )
 
-def toggle_order_archived(
+def toggle_order_closed(
   db: Session,
   order: Order,
-  is_archived: bool,
+  is_closed: bool,
 ) -> None:
-  if order.is_archived != is_archived:
-    old_value = order.is_archived
-    order.is_archived = is_archived
+  if order.is_closed != is_closed:
+    old_value = order.is_closed
     updated_at_utc = get_today("UTC")
+    if is_closed:
+      order.closed_at = updated_at_utc
+    else:
+      order.closed_at = None
     order.updated_at = updated_at_utc
 
     create_order_activity_log(
@@ -718,10 +725,10 @@ def toggle_order_archived(
       type=OrderActivityType.TOGGLE_ARCHIVED,
       triggered_at=updated_at_utc,
       old_value=str(old_value),
-      new_value=str(is_archived),
+      new_value=str(is_closed),
     )
 
-def archive_order(
+def close_order(
   db: Session,
   identifier: OrderIdentifierInput,
 ) -> OrderUpdatePayload:
@@ -746,30 +753,30 @@ def archive_order(
       order=None,
       feedback=Feedback(
         status=FeedbackStatusEnum.FAILED,
-        message="Only fulfilled or canceled orders can be archived.",
+        message="Only fulfilled or canceled orders can be closed.",
       ),
     )
 
-  if order.is_archived:
+  if order.is_closed:
     return OrderUpdatePayload(
       order=OrderType.from_model(order),
       feedback=Feedback(
         status=FeedbackStatusEnum.CANCELLED,
-        message=f"Order is already archived.",
+        message=f"Order is already closed.",
       ),
     )
 
   try:
-    toggle_order_archived(db=db, order=order, is_archived=True)
+    toggle_order_closed(db=db, order=order, is_closed=True)
     db.commit()
   except SQLAlchemyError:
     db.rollback()
-    logger.exception("Database error archiving order")
+    logger.exception("Database error closing order")
     return OrderUpdatePayload(
       order=None,
       feedback=Feedback(
         status=FeedbackStatusEnum.FAILED,
-        message="Database error archiving order.",
+        message="Database error closing order.",
       ),
     )
 
@@ -786,7 +793,7 @@ def archive_order(
   )
 
 
-def unarchive_order(
+def reopen_order(
   db: Session,
   identifier: OrderIdentifierInput,
 ) -> OrderUpdatePayload:
@@ -806,26 +813,26 @@ def unarchive_order(
       ),
     )
 
-  if not order.is_archived:
+  if not order.is_closed:
     return OrderUpdatePayload(
       order=OrderType.from_model(order),
       feedback=Feedback(
         status=FeedbackStatusEnum.CANCELLED,
-        message=f"Order is already unarchived.",
+        message=f"Order is already open.",
       ),
     )
 
   try:
-    toggle_order_archived(db=db, order=order, is_archived=False)
+    toggle_order_closed(db=db, order=order, is_closed=False)
     db.commit()
   except SQLAlchemyError:
     db.rollback()
-    logger.exception("Database error unarchiving order")
+    logger.exception("Database error re-opening order")
     return OrderUpdatePayload(
       order=None,
       feedback=Feedback(
         status=FeedbackStatusEnum.FAILED,
-        message="Database error unarchiving order.",
+        message="Database error re-opening order.",
       ),
     )
 
@@ -863,7 +870,7 @@ def reallocate_order_demand(
       ),
     )
 
-  if order.is_canceled or order.is_archived or order.status == OrderStatus.FULFILLED:
+  if order.is_canceled or order.is_closed or order.status == OrderStatus.FULFILLED:
     return OrderUpdatePayload(
       order=None,
       feedback=Feedback(
