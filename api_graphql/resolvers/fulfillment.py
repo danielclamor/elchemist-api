@@ -118,6 +118,9 @@ def sync_fulfillment_and_order_status(
     fulfillment.status = FulfillmentStatus.PUMPED
   else:
     fulfillment.status = FulfillmentStatus.FULFILLED
+    updated_at_utc = get_today("UTC")
+    fulfillment.fulfilled_at = updated_at_utc
+    fulfillment.updated_at = updated_at_utc
 
   order = fulfillment.order
   if order is None or order.is_canceled:
