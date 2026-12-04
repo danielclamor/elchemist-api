@@ -478,7 +478,6 @@ def set_batch_volume_ml(
     )
   
   if batch.is_mixed:
-    db.rollback()
     return BatchUpdatePayload(
       batch=None,
       feedback=Feedback(
@@ -488,7 +487,6 @@ def set_batch_volume_ml(
     )
   
   if batch_volume_ml <= 0:
-    db.rollback()
     return BatchUpdatePayload(
       batch=None,
       feedback=Feedback(
@@ -498,7 +496,6 @@ def set_batch_volume_ml(
     )
   
   if batch.formula is None:
-    db.rollback()
     return BatchUpdatePayload(
       batch=None,
       feedback=Feedback(
@@ -519,7 +516,6 @@ def set_batch_volume_ml(
   batch.batch_volume_ml = Decimal(str(batch_volume_ml))
   batch.batch_weight_g = Decimal(str(recipe.total_weight_g))
 
-  batch_id = batch.id
   db.commit()
 
   updated_batch = get_batch(
