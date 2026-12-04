@@ -619,11 +619,11 @@ class Order(Base):
   # --- IDENTIFYING HELPERS ---
   @property
   def is_canceled(self) -> bool:
-    return True if self.canceled_at is not None else False
+    return self.canceled_at is not None
   
   @property
   def is_closed(self) -> bool:
-    return True if self.closed_at is not None else False
+    return self.closed_at is not None
 
   # --- NICOTINE & VOLUME HELPERS ---
   @property
@@ -793,19 +793,6 @@ class Fulfillment(Base):
     """Lot/batch code printed on the bottle labels for this specific split."""
     return self.batch.batch_number if self.batch else None
 
-  @property
-  def stage(self) -> str:
-    """Computed floor stage—never out of sync with Batch or PumpLog."""
-    if self.batch_id is None or self.batch is None:
-      return "NEEDS_MIXING"
-    if self.batch.status == BatchStatus.IN_PROGRESS:
-      return "MIXING"
-    if self.pumped_quantity < self.quantity:
-      return "READY_TO_PUMP"
-    if self.labeled_quantity < self.quantity:
-      return "READY_TO_LABEL"
-    return "COMPLETED"
-
   def __repr__(self) -> str:
     return (
       f"<Fulfillment order={self.order.order_number!r} "
@@ -814,34 +801,39 @@ class Fulfillment(Base):
     )
 
 
-class BatchStatus(enum.Enum):
-  IN_PROGRESS = "in_progress"
-  MIXED = "mixed"
-
-
-batch_status_enum = Enum(BatchStatus, name="batchstatus")
-
-
 class Batch(Base):
   __tablename__ = "batches"
 
   __table_args__ = (
     Index(
       "ix_batches_active",
+      "mixed_at",
       "created_at",
-      postgresql_where=text("is_archived = false"),
+      postgresql_where=text("depleted_at IS NULL"),
     ),
     # Fast lookup for available premix stock by formula (FIFO by mixed_at)
     Index(
       "ix_batches_available_premix",
       "formula_id",
       "mixed_at",
-      postgresql_where=text("status = 'MIXED' AND is_depleted = false AND physical_remaining_ml > 0"),
+      postgresql_where=text("mixed_at IS NOT NULL AND depleted_at IS NULL AND physical_remaining_ml > 0"),
+    ),
+    # Enforces that physical_remaining_ml is >= 0 if mixed_at IS NOT NULL
+    CheckConstraint(
+      "(mixed_at IS NULL AND physical_remaining_ml IS NULL) OR "
+      "(mixed_at IS NOT NULL AND physical_remaining_ml >= 0)",
+      name="ck_batch_mixed_remaining_sync",
     ),
     # Enforces that batch_number is populated as soon as status becomes MIXED
     CheckConstraint(
-      "(status = 'IN_PROGRESS') OR (status = 'MIXED' AND batch_number IS NOT NULL)",
+      "mixed_at IS NULL or batch_number IS NOT NULL",
       name="ck_batch_mixed_requires_batch_number",
+    ),
+    # Enforces that depleted_at IS NOT NULL if and only if mixed_at IS NOT NULL and physical_remaining_ml = 0
+    CheckConstraint(
+      "(depleted_at IS NULL AND (mixed_at IS NULL OR physical_remaining_ml > 0)) OR "
+      "(depleted_at IS NOT NULL AND mixed_at IS NOT NULL AND physical_remaining_ml = 0)",
+      name="ck_batch_depleted_consistency",
     ),
   )
 
@@ -856,9 +848,6 @@ class Batch(Base):
   # Target nicotine ratio (e.g., 0.003000 for 3mg, or 0.001500 for 1.5mg custom order)
   target_nic_str: Mapped[Decimal | None] = mapped_column(Numeric(7, 6))
 
-  status: Mapped[BatchStatus] = mapped_column(
-    batch_status_enum, default=BatchStatus.IN_PROGRESS, index=True
-  )
   mix_overrides: Mapped[dict | None] = mapped_column(JSONB, nullable=True)
   recipe_snapshot: Mapped[dict | None] = mapped_column(JSONB)
 
@@ -867,15 +856,14 @@ class Batch(Base):
   batch_weight_g: Mapped[Decimal | None] = mapped_column(Numeric(10, 2))
 
   # Live physical volume left in the jug (initialized to batch_volume_ml when MIXED, updated via PumpLog)
-  physical_remaining_ml: Mapped[Decimal | None] = mapped_column(Numeric(10, 2))
-  is_depleted: Mapped[bool] = mapped_column(Boolean, default=False, server_default=text("false"))
+  physical_remaining_ml: Mapped[Decimal | None] = mapped_column(Numeric(10, 2), nullable=True)
 
   mixed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
-  is_archived: Mapped[bool] = mapped_column(Boolean, default=False)
+  depleted_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=True)
   created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
   updated_at: Mapped[datetime] = mapped_column(
     DateTime(timezone=True), server_default=func.now(), onupdate=func.now()
-  )
+  )  
 
   # --- RELATIONSHIPS ---
   formula: Mapped["Formula | None"] = relationship(back_populates="batches")
@@ -885,6 +873,15 @@ class Batch(Base):
   )
 
   pump_logs: Mapped[list["PumpLog"]] = relationship(back_populates="batch")
+  
+  # --- IDENTIFYING HELPERS ---
+  @property
+  def is_mixed(self) -> bool:
+    return self.mixed_at is not None
+  
+  @property
+  def is_depleted(self) -> bool:
+    return self.depleted_at is not None
 
   # --- COMPUTED INVENTORY & VOLUME HELPERS ---
   @property
@@ -902,7 +899,7 @@ class Batch(Base):
   def is_available_premix(self) -> bool:
     """True whenever this batch has been mixed and still has physical liquid on the shelf."""
     return (
-      self.status == BatchStatus.MIXED
+      self.is_mixed
       and not self.is_depleted
       and self.physical_remaining_ml is not None
       and self.physical_remaining_ml > Decimal("0")
