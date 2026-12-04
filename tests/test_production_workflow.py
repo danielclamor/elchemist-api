@@ -286,6 +286,21 @@ mutation OrderReallocate($identifier: OrderIdentifierInput!) {
 }
 """
 
+ORDER_CANCEL = """
+mutation OrderCancel($identifier: OrderIdentifierInput!) {
+  orderCancel(identifier: $identifier) {
+    feedback { status message }
+    order {
+      id
+      orderNumber
+      isCanceled
+      isArchived
+      batchFulfillments { id }
+    }
+  }
+}
+"""
+
 
 # ---------------------------------------------------------------------------
 # Integration Tests
@@ -367,3 +382,67 @@ def test_full_order_to_label_workflow_and_premix_fifo(gql, seed_catalog):
   })["fulfillmentMarkLabeled"]
   assert labeled["feedback"]["status"] == "SUCCESS"
   assert labeled["fulfillment"]["status"] == "FULFILLED"
+  
+def test_order_cancel_frees_unpumped_premix_and_blocks_pumped_or_labeled_orders(gql, seed_catalog):
+  """
+  1. Order 1 (6 x 120mL = 720mL) mixes a 1200mL batch (480mL unreserved premix left).
+  2. Order 2 (4 x 120mL = 480mL) claims the remaining 480mL premix as READY_TO_PUMP.
+  3. Canceling Order 2 before pumping succeeds, deletes its unpumped fulfillment, and frees the 480mL
+     back to the jug so Order 3 (4 x 120mL = 480mL) can claim it.
+  4. Once Order 1 starts pumping or has pumped/labeled bottles, `orderCancel` is blocked with FAILED.
+  """
+  # 1. Create Order 1 (6 bottles = 720mL) & mix 1200mL batch (480mL premix surplus)
+  o1 = gql(ORDER_CREATE, {
+    "input": {"eliquidIdentifier": {"sku": "BRI-120-3MG-CLR"}, "orderQuantity": 6}
+  })["orderCreate"]["order"]
+  f1 = o1["batchFulfillments"][0]
+
+  b1_id = gql(BATCH_CREATE, {
+    "fulfillmentIdentifiers": [{"fulfillmentNumber": f1["fulfillmentNumber"]}],
+  })["batchCreate"]["batch"]["id"]
+  gql(BATCH_SET_VOLUME, {"identifier": {"id": b1_id}, "batchVolumeMl": 1200.0})
+  b1 = gql(BATCH_MARK_MIXED, {"id": b1_id})["batchMarkMixed"]["batch"]
+
+  # 2. Order 2 (4 bottles = 480mL) reserves the remaining 480mL premix
+  o2 = gql(ORDER_CREATE, {
+    "input": {"eliquidIdentifier": {"sku": "BRI-120-3MG-CLR"}, "orderQuantity": 4}
+  })["orderCreate"]["order"]
+  assert o2["batchFulfillments"][0]["status"] == "READY_TO_PUMP"
+
+  # 3. Cancel Order 2 -> succeeds and frees 480mL premix back to Batch 1
+  cancel_o2 = gql(ORDER_CANCEL, {
+    "identifier": {"orderNumber": o2["orderNumber"]}
+  })["orderCancel"]
+  assert cancel_o2["feedback"]["status"] == "SUCCESS"
+  assert cancel_o2["order"]["isCanceled"] is True
+  assert cancel_o2["order"]["isArchived"] is True
+  assert cancel_o2["order"]["batchFulfillments"] == []
+
+  # Order 3 (4 bottles = 480mL) can now claim the freed 480mL premix
+  o3 = gql(ORDER_CREATE, {
+    "input": {"eliquidIdentifier": {"sku": "BRI-120-3MG-CLR"}, "orderQuantity": 4}
+  })["orderCreate"]["order"]
+  assert o3["batchFulfillments"][0]["status"] == "READY_TO_PUMP"
+  assert o3["batchFulfillments"][0]["batch"]["batchNumber"] == b1["batchNumber"]
+
+  # 4. Pump 2 of 6 bottles on Order 1 (partial pump -> status stays READY_TO_PUMP, pumped_quantity == 2)
+  pump_start = gql(PUMP_START, {
+    "fulfillmentIdentifier": {"fulfillmentNumber": f1["fulfillmentNumber"]},
+    "batchIdentifier": {"batchNumber": b1["batchNumber"]},
+  })["pumpRunStart"]
+  gql(PUMP_COMPLETE, {
+    "pumpLogIdentifier": {"id": pump_start["pumpLog"]["id"]},
+    "endingMl": 960.0,
+    "bottlesPumped": 2,
+  })
+  gql(FULFILLMENT_LABEL, {
+    "identifier": {"fulfillmentNumber": f1["fulfillmentNumber"]},
+    "labeledQuantity": 2,
+  })
+
+  # Attempting to cancel Order 1 after pumping/labeling 2 bottles must fail
+  cancel_o1 = gql(ORDER_CANCEL, {
+    "identifier": {"orderNumber": o1["orderNumber"]}
+  })["orderCancel"]
+  assert cancel_o1["feedback"]["status"] == "FAILED"
+  assert cancel_o1["feedback"]["message"] == "Cannot cancel order while a fulfillment is actively in progress."
