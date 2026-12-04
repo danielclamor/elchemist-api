@@ -553,12 +553,26 @@ def cancel_order(
       ),
     )
   
-  if any(f.status == FulfillmentStatus.PUMPING for f in order.batch_fulfillments):
+  if order.is_archived:
+    return OrderUpdatePayload(
+      order=OrderType.from_model(order),
+      feedback=Feedback(
+        status=FeedbackStatusEnum.CANCELLED,
+        message="Archived order can't be canceled.",
+      ),
+    )
+  
+  if any(
+    f.status == FulfillmentStatus.PUMPING 
+    or (f.pumped_quantity or 0) > 0
+    or (f.labeled_quantity or 0) > 0
+    for f in order.batch_fulfillments
+  ):
     return OrderUpdatePayload(
       order=None,
       feedback=Feedback(
         status=FeedbackStatusEnum.FAILED,
-        message="Cannot cancel order while a pump run is actively in progress.",
+        message="Cannot cancel order while a fulfillment is actively in progress.",
       ),
     )
   
@@ -566,12 +580,10 @@ def cancel_order(
     toggle_order_canceled(db=db, order=order, is_canceled=True)
     toggle_order_archived(db=db, order=order, is_archived=True)
     for split in list(order.batch_fulfillments):
-      if split.pumped_quantity == 0:
-        order.batch_fulfillments.remove(split)
-        db.delete(split)
-      elif split.pumped_quantity < split.quantity:
-        split.quantity = split.pumped_quantity
-        sync_fulfillment_and_order_status(db=db, fulfillment=split)
+      if split.batch is not None and split in split.batch.order_fulfillments:
+        split.batch.order_fulfillments.remove(split)
+      order.batch_fulfillments.remove(split)
+      db.delete(split)
 
     db.commit()
   except SQLAlchemyError:
