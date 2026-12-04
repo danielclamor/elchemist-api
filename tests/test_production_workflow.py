@@ -160,7 +160,7 @@ mutation OrderCreate($input: OrderCreateInput!) {
         quantity
         pumpedQuantity
         labeledQuantity
-        batch { id batchNumber status physicalRemainingMl }
+        batch { id batchNumber isMixed physicalRemainingMl }
       }
     }
   }
@@ -180,7 +180,7 @@ mutation BatchCreate(
     batch {
       id
       batchNumber
-      status
+      isMixed
       isCustomMix
       targetNicStr
       physicalRemainingMl
@@ -193,7 +193,7 @@ BATCH_SET_VOLUME = """
 mutation BatchSetVolume($identifier: BatchIdentifierInput!, $batchVolumeMl: Float!) {
   batchSetVolumeMl(identifier: $identifier, batchVolumeMl: $batchVolumeMl) {
     feedback { status message }
-    batch { id status batchVolumeMl physicalRemainingMl }
+    batch { id isMixed isDepleted batchVolumeMl physicalRemainingMl }
   }
 }
 """
@@ -205,7 +205,7 @@ mutation BatchMarkMixed($id: ID!) {
     batch {
       id
       batchNumber
-      status
+      isMixed
       physicalRemainingMl
       orderFulfillments { id fulfillmentNumber status quantity }
     }
@@ -217,7 +217,7 @@ BATCH_ADJUST_REMAINING = """
 mutation BatchAdjustRemaining($identifier: BatchIdentifierInput!, $physicalRemainingMl: Float!) {
   batchAdjustRemainingMl(identifier: $identifier, physicalRemainingMl: $physicalRemainingMl) {
     feedback { status message }
-    batch { id batchNumber isDepleted isArchived physicalRemainingMl }
+    batch { id batchNumber isDepleted physicalRemainingMl }
   }
 }
 """
@@ -337,10 +337,14 @@ def test_full_order_to_label_workflow_and_premix_fifo(gql, seed_catalog):
 
   gql(BATCH_SET_VOLUME, {"identifier": {"id": batch_id}, "batchVolumeMl": 1800.0})
   mixed = gql(BATCH_MARK_MIXED, {"id": batch_id})["batchMarkMixed"]["batch"]
-  assert mixed["status"] == "MIXED"
+  assert mixed["isMixed"] == True
   assert mixed["batchNumber"] is not None
   assert mixed["physicalRemainingMl"] == 1800.0
   assert mixed["orderFulfillments"][0]["status"] == "READY_TO_PUMP"
+  
+  # 2.5. Check if BATCH_SET_VOLUME will succeed after batch is mixed
+  batch_set_vol_res = gql(BATCH_SET_VOLUME, {"identifier": {"id": batch_id}, "batchVolumeMl": 1000.0})["batchSetVolumeMl"]
+  assert batch_set_vol_res["feedback"]["status"] == "FAILED"
 
   # 3. Create Order 2 (8 bottles = 960mL) -> pulls 600mL (5 bottles) from premix FIFO + 3 bottles NEEDS_MIXING
   res2 = gql(ORDER_CREATE, {
