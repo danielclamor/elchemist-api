@@ -294,7 +294,7 @@ mutation OrderCancel($identifier: OrderIdentifierInput!) {
       id
       orderNumber
       isCanceled
-      isArchived
+      isClosed
       batchFulfillments { id }
     }
   }
@@ -415,7 +415,7 @@ def test_order_cancel_frees_unpumped_premix_and_blocks_pumped_or_labeled_orders(
   })["orderCancel"]
   assert cancel_o2["feedback"]["status"] == "SUCCESS"
   assert cancel_o2["order"]["isCanceled"] is True
-  assert cancel_o2["order"]["isArchived"] is True
+  assert cancel_o2["order"]["isClosed"] is True
   assert cancel_o2["order"]["batchFulfillments"] == []
 
   # Order 3 (4 bottles = 480mL) can now claim the freed 480mL premix
