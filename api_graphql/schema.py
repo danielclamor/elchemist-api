@@ -348,7 +348,7 @@ class Query:
     self,
     info: strawberry.Info,
     status: Optional[OrderStatusEnum] = None,
-    include_closed: bool = False,
+    include_closed: Optional[bool] = False,
     created_from: Optional[datetime] = None,
     created_to: Optional[datetime] = None,
   ) -> List[OrderType]:
