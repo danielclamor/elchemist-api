@@ -477,32 +477,33 @@ def pump_extra_eliquid_from_batch(
   batch_identifier: "BatchIdentifierInput",
   eliquid_identifier: "EliquidIdentifierInput",
   bottles_pumped: int,
-  starting_ml: float,
   ending_ml: float,
+  starting_ml: Optional[float] = None,
   mark_batch_depleted: bool = False,
   notes: Optional[str] = None,
 ) -> PumpLogCreatePayload:
   """
   Pumps leftover liquid from a MIXED batch into extra bottles (same or different bottle size),
   creating an overrun Order (is_overrun=True), a PUMPED Fulfillment ready for Labeling, and a PumpLog.
-  """
+  """    
   if bottles_pumped <= 0:
     return PumpLogCreatePayload(
       pump_log=None,
       feedback=Feedback(status=FeedbackStatusEnum.FAILED, message="Bottles pumped must be greater than 0."),
     )
-
-  start_decimal = Decimal(str(starting_ml))
-  end_decimal = Decimal(str(ending_ml))
-  if end_decimal < 0 or end_decimal > start_decimal:
+  
+  if starting_ml not in (None, strawberry.UNSET) and starting_ml <= 0:
     return PumpLogCreatePayload(
       pump_log=None,
-      feedback=Feedback(status=FeedbackStatusEnum.FAILED, message="Ending mL must be between 0 and starting mL."),
+      feedback=Feedback(status=FeedbackStatusEnum.FAILED, message="Starting mL must be greater than 0."),
     )
 
   batch = db.scalar(
     select(Batch)
-    .options(joinedload(Batch.formula))
+    .options(
+      joinedload(Batch.formula),
+      selectinload(Batch.order_fulfillments).joinedload(Fulfillment.order),
+    )
     .where(batch_identifier.query_condition)
     .with_for_update(of=Batch)
   )
@@ -510,6 +511,28 @@ def pump_extra_eliquid_from_batch(
     return PumpLogCreatePayload(
       pump_log=None,
       feedback=Feedback(status=FeedbackStatusEnum.FAILED, message="Batch is not ready for pumping."),
+    )
+  
+  if starting_ml in (None, strawberry.UNSET) and (
+    batch.physical_remaining_ml is None or batch.physical_remaining_ml <= 0
+  ):
+    return PumpLogCreatePayload(
+      pump_log=None,
+      feedback=Feedback(
+        status=FeedbackStatusEnum.FAILED,
+        message="Starting mL is required because batch has no remaining volume recorded.",
+      ),
+    )
+    
+  if starting_ml not in (None, strawberry.UNSET):
+    start_decimal = Decimal(str(starting_ml))
+  else:
+    start_decimal = batch.physical_remaining_ml
+  end_decimal = Decimal(str(ending_ml))
+  if end_decimal < 0 or end_decimal > start_decimal:
+    return PumpLogCreatePayload(
+      pump_log=None,
+      feedback=Feedback(status=FeedbackStatusEnum.FAILED, message="Ending mL must be between 0 and starting mL."),
     )
 
   eliquid = db.scalar(
@@ -530,19 +553,25 @@ def pump_extra_eliquid_from_batch(
         pump_log=None,
         feedback=Feedback(status=FeedbackStatusEnum.FAILED, message="Eliquid formula does not match batch."),
       )
-    custom_nic_mg = None
+    custom_nic_level = None
   else:
     if batch.formula is None or eliquid.flavor_id != batch.formula.flavor_id:
       return PumpLogCreatePayload(
         pump_log=None,
         feedback=Feedback(status=FeedbackStatusEnum.FAILED, message="Custom eliquid flavor does not match batch."),
       )
-    # Reverse-compute mg/mL from batch.target_nic_str (accounting for is_old_mix)
-    if batch.target_nic_str is not None:
+    existing_custom_nic_level = next(
+      (f.order.custom_nic_level for f in batch.order_fulfillments if f.order and f.order.custom_nic_level),
+      None,
+    )
+    if existing_custom_nic_level is not None:
+      custom_nic_level = existing_custom_nic_level
+    elif batch.target_nic_str is not None:
       factor = Decimal("250") if batch.formula.is_old_mix else Decimal("1000")
-      custom_nic_mg = (batch.target_nic_str * factor).quantize(Decimal("0.1"))
+      mg_val = (batch.target_nic_str * factor).quantize(Decimal("0.1"))
+      custom_nic_level = f"{mg_val.normalize():f}mg"
     else:
-      custom_nic_mg = Decimal("0.0")
+      custom_nic_level = "0mg"
 
   try:
     # 1. Generate next Order number
@@ -557,7 +586,7 @@ def pump_extra_eliquid_from_batch(
     overrun_order = Order(
       order_number=counter.last_number,
       eliquid_id=eliquid.id,
-      custom_nic_level_mg=custom_nic_mg,
+      custom_nic_level=custom_nic_level,
       ordered_quantity=bottles_pumped,
       status=OrderStatus.IN_PROGRESS,
       is_overrun=True,
@@ -603,8 +632,7 @@ def pump_extra_eliquid_from_batch(
 
     batch.physical_remaining_ml = end_decimal
     if end_decimal == Decimal("0") or mark_batch_depleted:
-      batch.is_depleted = True
-      batch.is_archived = True
+      batch.depleted_at = now_utc
 
     db.commit()
   except SQLAlchemyError:

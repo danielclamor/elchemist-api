@@ -876,8 +876,8 @@ class Mutation:
     batch_identifier: BatchIdentifierInput,
     eliquid_identifier: EliquidIdentifierInput,
     bottles_pumped: int,
-    starting_ml: float,
     ending_ml: float,
+    starting_ml: Optional[float] = None,
     mark_batch_depleted: bool = False,
     notes: Optional[str] = None,
   ) -> PumpLogCreatePayload:
@@ -887,8 +887,8 @@ class Mutation:
       batch_identifier=batch_identifier,
       eliquid_identifier=eliquid_identifier,
       bottles_pumped=bottles_pumped,
-      starting_ml=starting_ml,
       ending_ml=ending_ml,
+      starting_ml=starting_ml,
       mark_batch_depleted=mark_batch_depleted,
       notes=notes,
     )
