@@ -332,15 +332,16 @@ def complete_pump_run(
     pump_log.ending_ml = end_decimal
     pump_log.bottles_pumped = bottles_pumped
     pump_log.expected_used_ml = Decimal(order.eliquid.bottle_size.ml) * Decimal(bottles_pumped)
-    pump_log.pumped_at = get_today("UTC")
+    
+    pumped_at_utc = get_today("UTC")
+    pump_log.pumped_at = pumped_at_utc
     if notes not in (None, strawberry.UNSET):
       pump_log.notes = notes
 
     # 2. Sync physical stock on the Batch (absorbs any positive or negative drift)
     batch.physical_remaining_ml = end_decimal
     if end_decimal == Decimal("0") or mark_batch_depleted:
-      batch.is_depleted = True
-      batch.is_archived = True
+      batch.depleted_at = pumped_at_utc
 
     # 3. Increment pumped_quantity and auto-split shortfall if jug ran dry early
     fulfillment.pumped_quantity += bottles_pumped
