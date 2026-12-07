@@ -69,20 +69,20 @@ bottle_size_enum = Enum(BottleSize, name="bottlesize")
 
 
 class NicLevel(enum.Enum):
-  MG_0 = (0, "0mg")
-  MG_3 = (3, "3mg")
-  MG_5 = (5, "5mg")
-  MG_6 = (6, "6mg")
-  MG_10 = (10, "10mg")
-  MG_12 = (12, "12mg")
-  MG_15 = (15, "15mg")
-  MG_18 = (18, "18mg")
-  MG_20 = (20, "20mg")
-  HIT_35 = (20, "hit35")
-  HIT_50 = (20, "hit50")
+  MG_0 = (Decimal("0"), "0mg")
+  MG_3 = (Decimal("3"), "3mg")
+  MG_5 = (Decimal("5"), "5mg")
+  MG_6 = (Decimal("6"), "6mg")
+  MG_10 = (Decimal("10"), "10mg")
+  MG_12 = (Decimal("12"), "12mg")
+  MG_15 = (Decimal("15"), "15mg")
+  MG_18 = (Decimal("18"), "18mg")
+  MG_20 = (Decimal("20"), "20mg")
+  HIT_35 = (Decimal("20"), "hit35")
+  HIT_50 = (Decimal("20"), "hit50")
   CUSTOM = (None, "custom")  # no fixed strength
 
-  def __new__(cls, mg: int | None, label: str):
+  def __new__(cls, mg: Decimal | None, label: str) -> NicLevel:
     obj = object.__new__(cls)
     obj._value_ = label
     obj.mg = mg
