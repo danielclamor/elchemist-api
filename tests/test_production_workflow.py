@@ -153,6 +153,7 @@ mutation OrderCreate($input: OrderCreateInput!) {
       status
       orderedQuantity
       fulfilledQuantity
+      customNicLevelMg
       batchFulfillments {
         id
         fulfillmentNumber
@@ -234,7 +235,7 @@ mutation PumpStart(
     startingMl: $startingMl
   ) {
     feedback { status message }
-    pumpLog { id startingMl endingMl bottlesPumped }
+    pumpLog { id startingMl endingMl bottlesPumped batch { targetNicStr } }
   }
 }
 """
@@ -253,7 +254,7 @@ mutation PumpComplete(
     markBatchDepleted: $markBatchDepleted
   ) {
     feedback { status message }
-    pumpLog { id startingMl endingMl bottlesPumped expectedUsedMl actualUsedMl }
+    pumpLog { id startingMl endingMl bottlesPumped expectedUsedMl actualUsedMl batch { isDepleted } }
   }
 }
 """
@@ -450,3 +451,69 @@ def test_order_cancel_frees_unpumped_premix_and_blocks_pumped_or_labeled_orders(
   })["orderCancel"]
   assert cancel_o1["feedback"]["status"] == "FAILED"
   assert cancel_o1["feedback"]["message"] == "Cannot cancel order while a fulfillment is actively in progress."
+  
+def test_full_custom_order_to_label_workflow(gql, seed_catalog):
+  """
+  1. Order 1 (2 x 120mL = 240mL) with custom nic (Hit35) -> NEEDS_MIXING.
+  2. Mixer creates a batch for Order 1, sets 250mL (for extra) volume, marks MIXED.
+  3. Operator pumps, sets depleted, and labels Order 1 -> fulfillment reaches FULFILLED.
+  """
+  # 1. Create Order 1 (2 bottles = 240mL)
+  res1 = gql(ORDER_CREATE, {
+    "input": {
+      "eliquidIdentifier": {"sku": "BRI-120-CUST-CLR"},
+      "orderQuantity": 2,
+      "customNicLevelMg": 35,
+    }
+  })["orderCreate"]
+  assert res1["feedback"]["status"] == "SUCCESS"
+  order1 = res1["order"]
+  assert order1["status"] == "PENDING"
+  assert order1["customNicLevelMg"] == 35
+  assert len(order1["batchFulfillments"]) == 1
+  f1 = order1["batchFulfillments"][0]
+  assert f1["status"] == "NEEDS_MIXING"
+  assert f1["quantity"] == 2
+
+  # 2. Create batch from f1, set 250mL, mark MIXED
+  batch_res = gql(BATCH_CREATE, {
+    "formulaIdentifier": {"slug": "blue-razz-ice-old-mix"},
+    "fulfillmentIdentifiers": [{"fulfillmentNumber": f1["fulfillmentNumber"]}],
+  })["batchCreate"]
+  assert batch_res["feedback"]["status"] == "SUCCESS"
+  assert batch_res["batch"]["isCustomMix"] == True
+  assert batch_res["batch"]["targetNicStr"] == 0.08
+  batch_id = batch_res["batch"]["id"]
+
+  gql(BATCH_SET_VOLUME, {"identifier": {"id": batch_id}, "batchVolumeMl": 250.0})
+  mixed = gql(BATCH_MARK_MIXED, {"id": batch_id})["batchMarkMixed"]["batch"]
+  assert mixed["isMixed"] == True
+  assert mixed["batchNumber"] is not None
+  assert mixed["physicalRemainingMl"] == 250.0
+  assert mixed["orderFulfillments"][0]["status"] == "READY_TO_PUMP"
+
+  # 3. Pump and label Order 1 (2 bottles = 250mL -> 0mL left in jug)
+  pump_start = gql(PUMP_START, {
+    "fulfillmentIdentifier": {"fulfillmentNumber": f1["fulfillmentNumber"]},
+    "batchIdentifier": {"batchNumber": mixed["batchNumber"]},
+  })["pumpRunStart"]
+  print(pump_start)
+  assert pump_start["feedback"]["status"] == "SUCCESS"
+  assert pump_start["pumpLog"]["startingMl"] == 250.0
+
+  pump_done = gql(PUMP_COMPLETE, {
+    "pumpLogIdentifier": {"id": pump_start["pumpLog"]["id"]},
+    "endingMl": 0.0,
+    "bottlesPumped": 2,
+  })["pumpRunComplete"]
+  
+  assert pump_done["feedback"]["status"] == "SUCCESS"
+  assert pump_done["pumpLog"]["expectedUsedMl"] == 240.0
+  assert pump_done["pumpLog"]["actualUsedMl"] == 250.0
+  assert pump_done["pumpLog"]["batch"]["isDepleted"] == True
+  labeled = gql(FULFILLMENT_LABEL, {
+  "identifier": {"fulfillmentNumber": f1["fulfillmentNumber"]},
+  "labeledQuantity": 2,
+  })["fulfillmentMarkLabeled"]
+  assert labeled["feedback"]["status"] == "SUCCESS"
+  assert labeled["fulfillment"]["status"] == "FULFILLED"
