@@ -26,7 +26,7 @@ class OrderType(relay.Node):
   order_number: int
   ordered_quantity: int
   fulfilled_quantity: int | None
-  custom_nic_level_mg: float | None
+  custom_nic_level: str | None
   status: OrderStatusEnum
   is_priority: bool
   is_overrun: bool
@@ -44,7 +44,7 @@ class OrderType(relay.Node):
       order_number=o.order_number,
       ordered_quantity=o.ordered_quantity,
       fulfilled_quantity=o.fulfilled_quantity,
-      custom_nic_level_mg=float(o.custom_nic_level_mg) if o.custom_nic_level_mg is not None else None,
+      custom_nic_level=o.custom_nic_level,
       status=OrderStatusEnum[o.status.name],
       is_priority=o.is_priority,
       is_overrun=o.is_overrun,
@@ -168,4 +168,4 @@ class OrderCreateInput:
   eliquid_identifier: EliquidIdentifierInput
   order_quantity: int
   is_priority: bool = False
-  custom_nic_level_mg: Optional[float] = None
+  custom_nic_level: Optional[str] = None
