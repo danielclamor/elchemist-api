@@ -92,6 +92,24 @@ class NicLevel(enum.Enum):
 nic_level_enum = Enum(NicLevel, name="niclevel")
 
 
+# Map option value -> physical nicotine strength in mg/mL
+ALLOWED_CUSTOM_NIC_MG: dict[str, Decimal] = {
+  **{f"{i / 2:g}mg": (Decimal(i) / Decimal(2)).quantize(Decimal("0.1")) for i in range(0, 41)},
+  "hit35": Decimal("20.0"),
+  "hit50": Decimal("20.0"),
+}
+
+
+def parse_custom_nic_to_physical_mg(custom_nic: str) -> Decimal:
+  normalized = custom_nic.strip().lower()
+  if normalized not in ALLOWED_CUSTOM_NIC_MG:
+    raise ValueError(
+      f"Invalid custom nicotine level '{custom_nic}'. "
+      "Must be 0mg-20mg (in 0.5mg increments), 'hit35', or 'hit50'."
+    )
+  return ALLOWED_CUSTOM_NIC_MG[normalized]
+
+
 class Flavor(Base):
   __tablename__ = "flavors"
 
@@ -329,9 +347,9 @@ class Formula(Base):
       return Decimal(self.target_nic_str)
 
     nic_level_mg = Decimal(str(custom_nic_level_mg))
-    if nic_level_mg in (Decimal("35"), Decimal("50")):
-      nic_level_mg = Decimal("20")
-      
+    # if nic_level_mg in (Decimal("35"), Decimal("50")):
+    #   nic_level_mg = Decimal("20")
+    
     if self.is_old_mix:
       return round((nic_level_mg / Decimal("2.5")) / Decimal("100.0"), 6)
 
@@ -576,11 +594,6 @@ class Order(Base):
       "created_at",
       postgresql_where=text("closed_at IS NULL"),
     ),
-    CheckConstraint(
-      # "custom_nic_level IS NULL OR (custom_nic_level >= 0 AND custom_nic_level <= 20)",
-      "custom_nic_level_mg IS NULL OR custom_nic_level_mg >= 0",
-      name="ck_order_custom_nic_range",
-    ),
   )
 
   id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)
@@ -588,7 +601,8 @@ class Order(Base):
   eliquid_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("eliquids.id"), index=True)
 
   # Populated ONLY when eliquid.nic_level == NicLevel.CUSTOM (e.g., 1.5, 4.5, 12.0 mg/mL)
-  custom_nic_level_mg: Mapped[Decimal | None] = mapped_column(Numeric(4, 1), nullable=True)
+  # custom_nic_level_mg: Mapped[Decimal | None] = mapped_column(Numeric(4, 1), nullable=True)
+  custom_nic_level: Mapped[String | None] = mapped_column(String(20), nullable=True)
 
   ordered_quantity: Mapped[int]
   fulfilled_quantity: Mapped[int | None]
@@ -652,18 +666,27 @@ class Order(Base):
   def unmixed_quantity(self) -> int:
     return sum(f.quantity for f in self.batch_fulfillments if f.batch_id is None)
   
-  def resolve_target_nic_str(self, selected_formula: "Formula | None" = None) -> Decimal | None:
-    """Resolves target_nic_str using either the Eliquid's fixed formula or the user-picked formula."""
+  def resolve_target_nic_str(self, selected_formula: Formula | None = None) -> Decimal:
     formula = selected_formula or self.eliquid.formula
-    if formula is None:
-      return None
+    if self.eliquid.is_custom_nic:
+      if not self.custom_nic_level:
+        raise ValueError("Custom order is missing custom_nic_level.")
+      physical_mg = parse_custom_nic_to_physical_mg(self.custom_nic_level)
+      return formula.compute_target_nic_str(physical_mg)
+    return formula.compute_target_nic_str(self.eliquid.nic_level.mg)
+  
+  # def resolve_target_nic_str(self, selected_formula: "Formula | None" = None) -> Decimal | None:
+  #   """Resolves target_nic_str using either the Eliquid's fixed formula or the user-picked formula."""
+  #   formula = selected_formula or self.eliquid.formula
+  #   if formula is None:
+  #     return None
 
-    if self.eliquid.nic_level == NicLevel.CUSTOM:
-      if self.custom_nic_level_mg is None:
-        return None
-      return formula.compute_target_nic_str(self.custom_nic_level_mg)
+  #   if self.eliquid.nic_level == NicLevel.CUSTOM:
+  #     if self.custom_nic_level_mg is None:
+  #       return None
+  #     return formula.compute_target_nic_str(self.custom_nic_level_mg)
 
-    return formula.target_nic_str
+  #   return formula.target_nic_str
 
   def __repr__(self) -> str:
     return (
