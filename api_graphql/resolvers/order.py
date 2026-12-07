@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from datetime import datetime
-from decimal import Decimal
+from decimal import Decimal, InvalidOperation
 from typing import Optional
 
 import logging
@@ -122,6 +122,22 @@ def get_order(db: Session, identifier: OrderIdentifierInput) -> Order | None:
 # MUTATIONS
 # ==========================================
 
+ALLOWED_CUSTOM_NIC_MG: frozenset[Decimal] = frozenset(
+  [Decimal(i) / Decimal(2) for i in range(0, 41)]  # 0.0, 0.5, 1.0, ..., 20.0
+  + [Decimal("35.0"), Decimal("50.0")]              # Hit35, Hit50 (salt)
+)
+
+SALT_CUSTOM_NIC_MG: frozenset[Decimal] = frozenset({Decimal("35.0"), Decimal("50.0")})
+
+
+def validate_custom_nic_mg(nic_mg: Decimal) -> Decimal:
+  normalized = Decimal(str(nic_mg)).quantize(Decimal("0.1"))
+  if normalized not in ALLOWED_CUSTOM_NIC_MG:
+    raise ValueError(
+      "Custom nicotine must be between 0 and 20 mg in 0.5 mg increments, or 35 mg (Hit35) / 50 mg (Hit50)."
+    )
+  return normalized
+
 def create_order(
   db: Session,
   input: OrderCreateInput,
@@ -168,15 +184,19 @@ def create_order(
         message="Custom nicotine level cannot be set on fixed-strength eliquid SKUs.",
       ),
     )
-    
-  if has_custom_nic and input.custom_nic_level_mg < 0:
-    return OrderCreatePayload(
-      order=None,
-      feedback=Feedback(
-        status=FeedbackStatusEnum.FAILED,
-        message="Custom nicotine level (mg) cannot be negative.",
-      ),
-    )
+  
+  validated_custom_nic_mg: Decimal | None = None
+  if has_custom_nic:
+    try:
+      validated_custom_nic_mg = validate_custom_nic_mg(Decimal(str(input.custom_nic_level_mg)))
+    except (ValueError, InvalidOperation) as e:
+      return OrderCreatePayload(
+        order=None,
+        feedback=Feedback(
+          status=FeedbackStatusEnum.FAILED,
+          message=str(e),
+        ),
+      )
   
   created_at_utc = get_today("UTC")
   
@@ -195,7 +215,7 @@ def create_order(
     order = Order(
       order_number=order_number,
       eliquid_id=eliquid.id,
-      custom_nic_level_mg=Decimal(str(input.custom_nic_level_mg)) if has_custom_nic else None,
+      custom_nic_level_mg=validated_custom_nic_mg,
       ordered_quantity=input.order_quantity,
       status=OrderStatus.PENDING,
       is_priority=input.is_priority,
