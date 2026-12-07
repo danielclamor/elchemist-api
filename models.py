@@ -328,11 +328,14 @@ class Formula(Base):
     if custom_nic_level_mg is None:
       return Decimal(self.target_nic_str)
 
-    nic_level_mg = Decimal(custom_nic_level_mg)
+    nic_level_mg = Decimal(str(custom_nic_level_mg))
+    if nic_level_mg in (Decimal("35"), Decimal("50")):
+      nic_level_mg = Decimal("20")
+      
     if self.is_old_mix:
-      return round((nic_level_mg / 2.5) / 100.0, 6)
+      return round((nic_level_mg / Decimal("2.5")) / Decimal("100.0"), 6)
 
-    return round(nic_level_mg / 1000.0, 6)
+    return round(nic_level_mg / Decimal("1000.0"), 6)
 
   def __repr__(self) -> str:
     return f"<Formula {self.slug!r}>"
