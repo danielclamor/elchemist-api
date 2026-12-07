@@ -630,10 +630,10 @@ class Order(Base):
 
   # --- NICOTINE & VOLUME HELPERS ---
   @property
-  def effective_nic_level_mg(self) -> float | None:
+  def effective_nic_level_mg(self) -> Decimal | None:
     if self.eliquid.nic_level == NicLevel.CUSTOM:
-      return float(self.custom_nic_level_mg) if self.custom_nic_level_mg is not None else None
-    return float(self.eliquid.nic_level.mg) if self.eliquid.nic_level.mg is not None else None
+      return self.custom_nic_level_mg if self.custom_nic_level_mg is not None else None
+    return self.eliquid.nic_level.mg if self.eliquid.nic_level.mg is not None else None
 
   @property
   def order_volume_ml(self) -> int:
@@ -652,7 +652,7 @@ class Order(Base):
   def unmixed_quantity(self) -> int:
     return sum(f.quantity for f in self.batch_fulfillments if f.batch_id is None)
   
-  def resolve_target_nic_str(self, selected_formula: "Formula | None" = None) -> float | None:
+  def resolve_target_nic_str(self, selected_formula: "Formula | None" = None) -> Decimal | None:
     """Resolves target_nic_str using either the Eliquid's fixed formula or the user-picked formula."""
     formula = selected_formula or self.eliquid.formula
     if formula is None:
@@ -663,7 +663,7 @@ class Order(Base):
         return None
       return formula.compute_target_nic_str(self.custom_nic_level_mg)
 
-    return float(formula.target_nic_str)
+    return formula.target_nic_str
 
   def __repr__(self) -> str:
     return (
