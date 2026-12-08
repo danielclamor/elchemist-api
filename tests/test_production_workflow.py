@@ -95,6 +95,17 @@ def seed_catalog(db_session):
     target_pg=Decimal("0.300000"),
     nic_base_nic_str=Decimal("0.100000"),
   )
+  formula_6mg = Formula(
+    slug="blue-razz-ice-6mg",
+    name="Blue Razz Ice 6mg",
+    nic_level=NicLevel.MG_6,
+    flavor_id=flavor.id,
+    is_old_mix=False,
+    target_nic_str=Decimal("0.006000"),
+    target_vg=Decimal("0.700000"),
+    target_pg=Decimal("0.300000"),
+    nic_base_nic_str=Decimal("0.100000"),
+  )
   formula_old_mix = Formula(
     slug="blue-razz-ice-old-mix",
     name="Blue Razz Ice Custom Base",
@@ -109,7 +120,25 @@ def seed_catalog(db_session):
   db_session.add_all([formula_3mg, formula_old_mix])
   db_session.flush()
 
-  eliquid_3mg = Eliquid(
+  eliquid_60ml_3mg = Eliquid(
+    sku="BRI-60-3MG-CLR",
+    description="Blue Razz Ice 60mL 3mg Clear",
+    flavor_id=flavor.id,
+    bottle_size=BottleSize.ML_60,
+    nic_level=NicLevel.MG_3,
+    bottle_color=BottleColor.CLEAR,
+    formula_id=formula_3mg.id,
+  )
+  eliquid_60ml_6mg = Eliquid(
+    sku="BRI-60-6MG-CLR",
+    description="Blue Razz Ice 60mL 6mg Clear",
+    flavor_id=flavor.id,
+    bottle_size=BottleSize.ML_60,
+    nic_level=NicLevel.MG_6,
+    bottle_color=BottleColor.CLEAR,
+    formula_id=formula_6mg.id,
+  )
+  eliquid_120ml_3mg = Eliquid(
     sku="BRI-120-3MG-CLR",
     description="Blue Razz Ice 120mL 3mg Clear",
     flavor_id=flavor.id,
@@ -118,7 +147,7 @@ def seed_catalog(db_session):
     bottle_color=BottleColor.CLEAR,
     formula_id=formula_3mg.id,
   )
-  eliquid_custom = Eliquid(
+  eliquid_120ml_custom = Eliquid(
     sku="BRI-120-CUST-CLR",
     description="Blue Razz Ice 120mL Custom Clear",
     flavor_id=flavor.id,
@@ -127,15 +156,18 @@ def seed_catalog(db_session):
     bottle_color=BottleColor.CLEAR,
     formula_id=None,
   )
-  db_session.add_all([eliquid_3mg, eliquid_custom])
+  db_session.add_all([eliquid_60ml_3mg, eliquid_60ml_6mg, eliquid_120ml_3mg, eliquid_120ml_custom])
   db_session.flush()
 
   return {
     "flavor": flavor,
     "formula_3mg": formula_3mg,
+    "formula_6mg": formula_6mg,
     "formula_custom": formula_old_mix,
-    "eliquid_3mg": eliquid_3mg,
-    "eliquid_custom": eliquid_custom,
+    "eliquid_60ml_3mg": eliquid_60ml_3mg,
+    "eliquid_60ml_6mg": eliquid_60ml_6mg,
+    "eliquid_120ml_3mg": eliquid_120ml_3mg,
+    "eliquid_120ml_custom": eliquid_120ml_custom,
   }
 
 
@@ -153,7 +185,7 @@ mutation OrderCreate($input: OrderCreateInput!) {
       status
       orderedQuantity
       fulfilledQuantity
-      customNicLevelMg
+      customNicLevel
       batchFulfillments {
         id
         fulfillmentNumber
@@ -259,6 +291,38 @@ mutation PumpComplete(
 }
 """
 
+PUMP_EXTRA = """
+mutation PumpExtra(
+  $batchIdentifier : BatchIdentifierInput!
+  $eliquidIdentifier: EliquidIdentifierInput!
+  $bottlesPumped: Int!
+  $endingMl: Float!
+  $startingMl: Float
+  $markBatchDepleted: Boolean = false
+) {
+  pumpExtraEliquidFromBatch(
+    batchIdentifier: $batchIdentifier
+    eliquidIdentifier: $eliquidIdentifier
+    bottlesPumped: $bottlesPumped
+    endingMl: $endingMl
+    startingMl: $startingMl
+    markBatchDepleted: $markBatchDepleted
+  ) {
+    feedback {status message}
+    pumpLog { 
+      id 
+      startingMl 
+      endingMl 
+      bottlesPumped 
+      expectedUsedMl 
+      actualUsedMl 
+      batch { isDepleted } 
+      fulfillment { id fulfillmentNumber order { id orderNumber }}
+    }
+  }
+}
+"""
+
 FULFILLMENT_LABEL = """
 mutation FulfillmentLabel($identifier: FulfillmentIdentifierInput!, $labeledQuantity: Int!) {
   fulfillmentMarkLabeled(identifier: $identifier, labeledQuantity: $labeledQuantity) {
@@ -313,6 +377,7 @@ def test_full_order_to_label_workflow_and_premix_fifo(gql, seed_catalog):
   2. Mixer creates a batch for Order 1, sets 1800mL volume (1200mL order + 600mL premix), marks MIXED.
   3. Order 2 (8 x 120mL = 960mL) arrives -> automatically splits: 5 bottles (600mL) READY_TO_PUMP, 3 bottles NEEDS_MIXING.
   4. Operator pumps and labels Order 1 -> fulfillment reaches FULFILLED.
+  5. Pump extra 1 x 60mL
   """
   # 1. Create Order 1 (10 bottles = 1200mL)
   res1 = gql(ORDER_CREATE, {
@@ -381,12 +446,41 @@ def test_full_order_to_label_workflow_and_premix_fifo(gql, seed_catalog):
   assert pump_done["feedback"]["status"] == "SUCCESS"
   assert pump_done["pumpLog"]["expectedUsedMl"] == 1200.0
   assert pump_done["pumpLog"]["actualUsedMl"] == 1200.0
+  
+  # 5. Pump extra eliquid
+  pump_extra = gql(PUMP_EXTRA, {
+    "batchIdentifier": {"batchNumber": mixed["batchNumber"]},
+    "eliquidIdentifier": {"sku": "BRI-60-3MG-CLR"},
+    "bottlesPumped": 1,
+    "endingMl": 540.0,
+  })["pumpExtraEliquidFromBatch"]
+  assert pump_extra["feedback"]["status"] == "SUCCESS"
+  assert pump_extra["pumpLog"]["expectedUsedMl"] == 60.0
+  assert pump_extra["pumpLog"]["actualUsedMl"] == 60.0
+  extra_f1 = pump_extra["pumpLog"]["fulfillment"]
+  
+  # 5.5 Pump extra eliquid with different nic level
+  pump_extra2 = gql(PUMP_EXTRA, {
+    "batchIdentifier": {"batchNumber": mixed["batchNumber"]},
+    "eliquidIdentifier": {"sku": "BRI-60-6MG-CLR"},
+    "bottlesPumped": 1,
+    "endingMl": 480.0,
+  })["pumpExtraEliquidFromBatch"]
+  assert pump_extra2["feedback"]["status"] == "FAILED"
+  
   labeled = gql(FULFILLMENT_LABEL, {
   "identifier": {"fulfillmentNumber": f1["fulfillmentNumber"]},
   "labeledQuantity": 10,
   })["fulfillmentMarkLabeled"]
   assert labeled["feedback"]["status"] == "SUCCESS"
   assert labeled["fulfillment"]["status"] == "FULFILLED"
+  
+  labeled2 = gql(FULFILLMENT_LABEL, {
+  "identifier": {"fulfillmentNumber": extra_f1["fulfillmentNumber"]},
+  "labeledQuantity": 1,
+  })["fulfillmentMarkLabeled"]
+  assert labeled2["feedback"]["status"] == "SUCCESS"
+  assert labeled2["fulfillment"]["status"] == "FULFILLED"
   
 def test_order_cancel_frees_unpumped_premix_and_blocks_pumped_or_labeled_orders(gql, seed_catalog):
   """
@@ -463,13 +557,13 @@ def test_full_custom_order_to_label_workflow(gql, seed_catalog):
     "input": {
       "eliquidIdentifier": {"sku": "BRI-120-CUST-CLR"},
       "orderQuantity": 2,
-      "customNicLevelMg": 35,
+      "customNicLevel": "hit35",
     }
   })["orderCreate"]
   assert res1["feedback"]["status"] == "SUCCESS"
   order1 = res1["order"]
   assert order1["status"] == "PENDING"
-  assert order1["customNicLevelMg"] == 35
+  assert order1["customNicLevel"] == "hit35"
   assert len(order1["batchFulfillments"]) == 1
   f1 = order1["batchFulfillments"][0]
   assert f1["status"] == "NEEDS_MIXING"
