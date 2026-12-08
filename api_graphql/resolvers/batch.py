@@ -88,7 +88,7 @@ def _filter_batches(
   formula_identifier: Optional["FormulaIdentifierInput"] = None,
 ):
   if not include_depleted:
-    stmt = stmt.where(Batch.depleted_at.is_not(None))
+    stmt = stmt.where(Batch.depleted_at.is_(None))
   if only_available_premix:
     stmt = stmt.where(
       Batch.mixed_at.is_not(None),
