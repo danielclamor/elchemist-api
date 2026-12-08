@@ -70,15 +70,15 @@ def _order_load_options():
 
 def _filter_orders(
   stmt, 
-  status: Optional[OrderStatus] = None, 
-  include_closed: Optional[bool] = False,
-  created_from: Optional[datetime] = None, 
-  created_to: Optional[datetime] = None,
+  status: OrderStatus = None, 
+  include_closed: bool = False,
+  created_from: datetime = None, 
+  created_to: datetime = None,
 ):
   if status is not None:
     stmt = stmt.where(Order.status == status)
-  if not include_closed:
-    stmt = stmt.where(Order.closed_at.is_not(None))
+  if not include_closed: # if exclude closed orders
+    stmt = stmt.where(Order.closed_at.is_(None)) # closed_at should be None
   if created_from is not None:
     stmt = stmt.where(Order.created_at >= created_from)
   if created_to is not None:
@@ -87,10 +87,10 @@ def _filter_orders(
 
 def get_all_orders(
   db: Session, 
-  status: Optional[OrderStatus] = None, 
-  include_closed: Optional[bool] = False,
-  created_from: Optional[datetime] = None, 
-  created_to: Optional[datetime] = None,
+  status: OrderStatus = None, 
+  include_closed: bool = False,
+  created_from: datetime = None, 
+  created_to: datetime = None,
 ) -> list[Order]:
   stmt = (
     select(Order)

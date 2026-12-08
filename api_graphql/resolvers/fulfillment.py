@@ -3,6 +3,7 @@ from __future__ import annotations
 from decimal import Decimal
 
 import logging
+from typing import Optional
 
 from sqlalchemy import select
 from sqlalchemy.orm import (
@@ -54,7 +55,7 @@ def _filter_fulfillments(
   if len(statuses) > 0:
     stmt = stmt.where(Fulfillment.status.in_(statuses))
   if not include_closed_order: # exclude closed orders
-    stmt = stmt.where(Order.closed_at.is_not(None))
+    stmt = stmt.where(Order.closed_at.is_(None)) # closed_at should be None
   return stmt
 
 
