@@ -25,7 +25,7 @@ from api_graphql.types.enums import (
 if TYPE_CHECKING:
   from api_graphql.types.flavor import FlavorType
   from api_graphql.types.formula import FormulaType
-  from api_graphql.types.production_order import ProductionOrderType
+  from api_graphql.types.order import OrderType
 
 @strawberry.type
 class EliquidType(relay.Node):
@@ -73,11 +73,11 @@ class EliquidType(relay.Node):
 
     return None
   
-  @relay.connection(ListConnectionWithTotalCount[Annotated["ProductionOrderType", strawberry.lazy("api_graphql.types.production_order")]])
-  def production_orders(self) -> list[Annotated["ProductionOrderType", strawberry.lazy("api_graphql.types.production_order")]]:
-    from api_graphql.types.production_order import ProductionOrderType
-    orders = sorted(self._model.production_orders, key=lambda o: (o.created_at, o.id), reverse=True)
-    return [ProductionOrderType.from_model(o) for o in orders]
+  @relay.connection(ListConnectionWithTotalCount[Annotated["OrderType", strawberry.lazy("api_graphql.types.order")]])
+  def orders(self) -> list[Annotated["OrderType", strawberry.lazy("api_graphql.types.order")]]:
+    from api_graphql.types.order import OrderType
+    orders = sorted(self._model.orders, key=lambda o: (o.created_at, o.id), reverse=True)
+    return [OrderType.from_model(o) for o in orders]
 
 @strawberry.input
 class EliquidIdentifierInput:
