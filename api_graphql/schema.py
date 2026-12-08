@@ -347,18 +347,18 @@ class Query:
   def orders(
     self,
     info: strawberry.Info,
-    status: Optional[OrderStatusEnum] = None,
+    statuses: Optional[list[OrderStatusEnum]] = [],
     include_closed: Optional[bool] = False,
     created_from: Optional[datetime] = None,
     created_to: Optional[datetime] = None,
   ) -> List[OrderType]:
     db = info.context["db"]
-    model_status = OrderStatus[status.name] if status else None
+    model_statuses = [OrderStatus[s.name] for s in statuses] if statuses not in (None, strawberry.UNSET) else []
     return [
       OrderType.from_model(o)
       for o in get_all_orders(
         db=db, 
-        status=model_status, 
+        statuses=model_statuses, 
         include_closed=include_closed,
         created_from=created_from, 
         created_to=created_to
