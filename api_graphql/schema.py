@@ -348,7 +348,8 @@ class Query:
     self,
     info: strawberry.Info,
     statuses: Optional[list[OrderStatusEnum]] = [],
-    include_closed: Optional[bool] = False,
+    include_canceled: Optional[bool] = True,
+    include_closed: Optional[bool] = True,
     created_from: Optional[datetime] = None,
     created_to: Optional[datetime] = None,
   ) -> List[OrderType]:
@@ -359,6 +360,7 @@ class Query:
       for o in get_all_orders(
         db=db, 
         statuses=model_statuses, 
+        include_canceled=include_canceled,
         include_closed=include_closed,
         created_from=created_from, 
         created_to=created_to
