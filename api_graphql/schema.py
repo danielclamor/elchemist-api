@@ -54,12 +54,12 @@ from api_graphql.resolvers.fulfillment import (
   get_fulfillments,
   mark_fulfillment_labeled,
 )
-from api_graphql.resolvers.location import (
-  get_all_locations,
-  get_hq_location,
-  get_location,
-  set_location_archived,
-)
+# from api_graphql.resolvers.location import (
+#   get_all_locations,
+#   get_hq_location,
+#   get_location,
+#   set_location_archived,
+# )
 from api_graphql.resolvers.nic_base_option import (
   bulk_create_nic_base_options,
   bulk_delete_nic_base_options,
@@ -148,11 +148,11 @@ from api_graphql.types.fulfillment import (
   FulfillmentType,
   FulfillmentUpdatePayload,
 )
-from api_graphql.types.location import (
-  LocationIdentifierInput,
-  LocationType,
-  LocationUpdatePayload,
-)
+# from api_graphql.types.location import (
+#   LocationIdentifierInput,
+#   LocationType,
+#   LocationUpdatePayload,
+# )
 from api_graphql.types.nic_base_option import (
   NicBaseOptionCreateInput,
   NicBaseOptionCreatePayload,
@@ -444,28 +444,28 @@ class Query:
     ]
 
   # --- LOCATIONS ---
-  @strawberry.field
-  def location(
-    self, info: strawberry.Info, identifier: LocationIdentifierInput,
-  ) -> LocationType | None:
-    db = info.context["db"]
-    l = get_location(db, identifier=identifier)
-    return LocationType.from_model(l) if l else None
+  # @strawberry.field
+  # def location(
+  #   self, info: strawberry.Info, identifier: LocationIdentifierInput,
+  # ) -> LocationType | None:
+  #   db = info.context["db"]
+  #   l = get_location(db, identifier=identifier)
+  #   return LocationType.from_model(l) if l else None
 
-  @strawberry.field
-  def location_hq(
-    self, info: strawberry.Info,
-  ) -> LocationType | None:
-    db = info.context["db"]
-    l = get_hq_location(db)
-    return LocationType.from_model(l) if l else None
+  # @strawberry.field
+  # def location_hq(
+  #   self, info: strawberry.Info,
+  # ) -> LocationType | None:
+  #   db = info.context["db"]
+  #   l = get_hq_location(db)
+  #   return LocationType.from_model(l) if l else None
 
-  @relay.connection(relay.ListConnection[LocationType])
-  def locations(
-    self, info: strawberry.Info, include_archived: bool = False,
-  ) -> List[LocationType]:
-    db = info.context["db"]
-    return [LocationType.from_model(l) for l in get_all_locations(db, include_archived=include_archived)]
+  # @relay.connection(relay.ListConnection[LocationType])
+  # def locations(
+  #   self, info: strawberry.Info, include_archived: bool = False,
+  # ) -> List[LocationType]:
+  #   db = info.context["db"]
+  #   return [LocationType.from_model(l) for l in get_all_locations(db, include_archived=include_archived)]
 
 
 @strawberry.type
@@ -893,12 +893,12 @@ class Mutation:
       notes=notes,
     )
 
-  @strawberry.mutation
-  def location_set_archived(
-    self, info: strawberry.Info, identifier: LocationIdentifierInput, is_archived: bool,
-  ) -> LocationUpdatePayload:
-    db = info.context["db"]
-    return set_location_archived(db=db, identifier=identifier, is_archived=is_archived)
+  # @strawberry.mutation
+  # def location_set_archived(
+  #   self, info: strawberry.Info, identifier: LocationIdentifierInput, is_archived: bool,
+  # ) -> LocationUpdatePayload:
+  #   db = info.context["db"]
+  #   return set_location_archived(db=db, identifier=identifier, is_archived=is_archived)
 
 
 schema = strawberry.Schema(query=Query, mutation=Mutation)
