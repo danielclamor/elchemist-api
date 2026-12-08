@@ -409,7 +409,7 @@ class Query:
   def batches(
     self,
     info: strawberry.Info,
-    include_depleted: bool = False,
+    include_depleted: bool = True,
     only_available_premix: bool = False,
     formula_identifier: Optional[FormulaIdentifierInput] = None,
   ) -> List[BatchType]:

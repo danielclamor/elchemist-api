@@ -83,7 +83,7 @@ def _generate_batch_code(datetime: datetime, suffix: Optional[str] = "") -> str:
 
 def _filter_batches(
   stmt, 
-  include_depleted: bool = False,
+  include_depleted: bool = True,
   only_available_premix: bool = False,
   formula_identifier: Optional["FormulaIdentifierInput"] = None,
 ):
@@ -103,7 +103,7 @@ def _filter_batches(
 
 def get_all_batches(
   db: Session,
-  include_depleted: bool = False,
+  include_depleted: bool = True,
   only_available_premix: bool = False,
   formula_identifier: Optional["FormulaIdentifierInput"] = None,
 ) -> list[Batch]:
