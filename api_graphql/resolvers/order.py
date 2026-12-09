@@ -71,7 +71,7 @@ def _order_load_options():
 
 def _filter_orders(
   stmt, 
-  fulfillment_statuses: list[OrderFulfillmentStatus], 
+  fulfillment_statuses: list[OrderFulfillmentStatus] = [],
   include_canceled: bool = True,
   include_closed: bool = True,
   created_from: datetime = None, 
@@ -91,7 +91,7 @@ def _filter_orders(
 
 def get_all_orders(
   db: Session, 
-  fulfillment_statuses: list[OrderFulfillmentStatus], 
+  fulfillment_statuses: list[OrderFulfillmentStatus] = [], 
   include_canceled: bool = True,
   include_closed: bool = True,
   created_from: datetime = None, 
@@ -112,14 +112,29 @@ def get_all_orders(
   
   return db.scalars(stmt).unique().all()
 
-def get_order_status_counts(
+# def get_order_status_counts(
+#   db: Session,
+#   created_from: Optional[datetime] = None,
+#   created_to: Optional[datetime] = None,
+# ) -> dict:
+#   stmt = select(Order.status, func.count()).group_by(Order.status)
+#   stmt = _filter_orders(stmt, created_from=created_from, created_to=created_to)
+#   return {status: count for status, count in db.execute(stmt).all()}
+
+def get_order_fulfillment_status_counts(
   db: Session,
   created_from: Optional[datetime] = None,
   created_to: Optional[datetime] = None,
 ) -> dict:
-  stmt = select(Order.status, func.count()).group_by(Order.status)
-  stmt = _filter_orders(stmt, created_from=created_from, created_to=created_to)
-  return {status: count for status, count in db.execute(stmt).all()}
+  base_stmt = select(Order.fulfillment_status.label("fulfillment_status"))
+  base_stmt = _filter_orders(
+    base_stmt,
+    created_from=created_from,
+    created_to=created_to,
+  )
+  subq = base_stmt.subquery()
+  stmt = select(subq.c.fulfillment_status, func.count()).group_by(subq.c.fulfillment_status)
+  return {fulfillment_status: count for fulfillment_status, count in db.execute(stmt).all()}
   
 def get_order(db: Session, identifier: OrderIdentifierInput) -> Order | None:
   stmt = select(Order).options(*_order_load_options()).where(identifier.query_condition)

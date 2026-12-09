@@ -76,7 +76,7 @@ from api_graphql.resolvers.order import (
   delete_order,
   get_all_orders,
   get_order,
-  get_order_status_counts,
+  get_order_fulfillment_status_counts,
   reallocate_order_demand,
   reopen_order,
   uncancel_order,
@@ -168,7 +168,7 @@ from api_graphql.types.order import (
   OrderCreatePayload,
   OrderDeletePayload,
   OrderIdentifierInput,
-  OrderStatusCountType,
+  OrderFulfillmentStatusCountType,
   OrderType,
   OrderUpdatePayload,
 )
@@ -368,18 +368,32 @@ class Query:
       )
     ]
 
+  # @strawberry.field
+  # def order_status_counts(
+  #   self,
+  #   info: strawberry.Info,
+  #   created_from: Optional[datetime] = None,
+  #   created_to: Optional[datetime] = None,
+  # ) -> List[OrderStatusCountType]:
+  #   db = info.context["db"]
+  #   counts = get_order_status_counts(db, created_from, created_to)
+  #   return [
+  #     OrderStatusCountType(status=OrderStatusEnum[s.name], count=counts.get(s, 0))
+  #     for s in OrderStatus
+  #   ]
+    
   @strawberry.field
-  def order_status_counts(
+  def order_fulfillment_status_counts(
     self,
     info: strawberry.Info,
     created_from: Optional[datetime] = None,
     created_to: Optional[datetime] = None,
-  ) -> List[OrderStatusCountType]:
+  ) -> List[OrderFulfillmentStatusCountType]:
     db = info.context["db"]
-    counts = get_order_status_counts(db, created_from, created_to)
+    counts = get_order_fulfillment_status_counts(db, created_from, created_to)
     return [
-      OrderStatusCountType(status=OrderStatusEnum[s.name], count=counts.get(s, 0))
-      for s in OrderStatus
+      OrderFulfillmentStatusCountType(status=OrderFulfillmentStatusEnum[s.name], count=counts.get(s.name, 0))
+      for s in OrderFulfillmentStatus
     ]
 
   # --- FULFILLMENTS (Mixing, Pumping, Labeling Dashboards) ---

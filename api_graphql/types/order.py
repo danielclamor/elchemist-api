@@ -106,9 +106,14 @@ class OrderType(relay.Node):
   def unmixed_quantity(self) -> int:
     return self._model.unmixed_quantity
 
+# @strawberry.type
+# class OrderStatusCountType:
+#   status: OrderStatusEnum
+#   count: int
+  
 @strawberry.type
-class OrderStatusCountType:
-  status: OrderStatusEnum
+class OrderFulfillmentStatusCountType:
+  status: OrderFulfillmentStatusEnum
   count: int
   
 @strawberry.type
