@@ -113,6 +113,7 @@ from api_graphql.types.eliquid import (
 )
 from api_graphql.types.enums import (
   FulfillmentStatusEnum,
+  OrderFulfillmentStatusEnum,
   OrderStatusEnum,
 )
 from api_graphql.types.flavor import FlavorIdentifierInput, FlavorType
@@ -183,7 +184,7 @@ from api_graphql.types.recipe import (
   RecipeInput,
   RecipeType,
 )
-from models import FulfillmentStatus, OrderStatus
+from models import FulfillmentStatus, OrderFulfillmentStatus, OrderStatus
 
 
 def _cursor_index(cursor: str) -> int:
@@ -347,19 +348,19 @@ class Query:
   def orders(
     self,
     info: strawberry.Info,
-    statuses: Optional[list[OrderStatusEnum]] = [],
+    fulfillment_statuses: Optional[list[OrderFulfillmentStatusEnum]] = [],
     include_canceled: Optional[bool] = True,
     include_closed: Optional[bool] = True,
     created_from: Optional[datetime] = None,
     created_to: Optional[datetime] = None,
   ) -> List[OrderType]:
     db = info.context["db"]
-    model_statuses = [OrderStatus[s.name] for s in statuses] if statuses not in (None, strawberry.UNSET) else []
+    model_statuses = [OrderFulfillmentStatus[s.name] for s in fulfillment_statuses] if fulfillment_statuses not in (None, strawberry.UNSET) else []
     return [
       OrderType.from_model(o)
       for o in get_all_orders(
         db=db, 
-        statuses=model_statuses, 
+        fulfillment_statuses=model_statuses, 
         include_canceled=include_canceled,
         include_closed=include_closed,
         created_from=created_from, 

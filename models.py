@@ -15,7 +15,14 @@ from sqlalchemy import (
   Numeric,
   String,
   UniqueConstraint,
+  and_,
+  case,
+  exists,
   func,
+  literal,
+  not_,
+  or_,
+  select,
   text,
 )
 
@@ -23,6 +30,7 @@ from sqlalchemy.dialects.postgresql import JSONB
 
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, relationship
 
+from sqlalchemy.ext.hybrid import hybrid_property
 
 class Base(DeclarativeBase):
   pass
@@ -640,7 +648,7 @@ class Order(Base):
   )
   
   # --- IDENTIFYING HELPERS ---
-  @property
+  @hybrid_property
   def fulfillment_status(self) -> OrderFulfillmentStatus | None:
     if self.canceled_at is not None:
       return None
@@ -674,6 +682,57 @@ class Order(Base):
       return OrderFulfillmentStatus.IN_PROGRESS
 
     return OrderFulfillmentStatus.PENDING
+  
+  @fulfillment_status.inplace.expression
+  @classmethod
+  def _fulfillment_status_expression(cls):
+    has_any_fulfillment = exists(
+      select(Fulfillment.id).where(Fulfillment.order_id == cls.id)
+    )
+    has_unfulfilled = exists(
+      select(Fulfillment.id).where(
+        Fulfillment.order_id == cls.id,
+        Fulfillment.status != FulfillmentStatus.FULFILLED,
+      )
+    )
+    total_labeled_subq = (
+      select(func.coalesce(func.sum(Fulfillment.labeled_quantity), 0))
+      .where(Fulfillment.order_id == cls.id)
+      .scalar_subquery()
+    )
+    
+    is_fulfilled = and_(
+      has_any_fulfillment,
+      not_(has_unfulfilled),
+      total_labeled_subq >= cls.ordered_quantity,
+    )
+    
+    is_in_progress = exists(
+      select(Fulfillment.id)
+      .outerjoin(Batch, Fulfillment.batch_id == Batch.id)
+      .where(
+        Fulfillment.order_id == cls.id,
+        or_(
+          Fulfillment.status.in_(
+            [
+              FulfillmentStatus.MIXING,
+              FulfillmentStatus.PUMPING,
+              FulfillmentStatus.PUMPED,
+              FulfillmentStatus.FULFILLED,
+            ]
+          ),
+          func.coalesce(Fulfillment.pumped_quantity, 0) > 0,
+          exists(select(PumpLog.id).where(PumpLog.fulfillment_id == Fulfillment.id)),
+          and_(Batch.mixed_at.is_not(None), Batch.mixed_at > cls.created_at),
+        ),
+      )
+    )
+    
+    return case(
+      (is_fulfilled, literal(OrderFulfillmentStatus.FULFILLED.name)),
+      (is_in_progress, literal(OrderFulfillmentStatus.IN_PROGRESS.name)),
+      else_=literal(OrderFulfillmentStatus.PENDING.name),
+    )
   
   @property
   def is_canceled(self) -> bool:

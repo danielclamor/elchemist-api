@@ -43,7 +43,8 @@ from models import (
   OrderActivityLog, 
   OrderActivityType, 
   Fulfillment, 
-  OrderCounter, 
+  OrderCounter,
+  OrderFulfillmentStatus, 
   OrderStatus,
 )
 
@@ -70,14 +71,14 @@ def _order_load_options():
 
 def _filter_orders(
   stmt, 
-  statuses: list[OrderStatus], 
+  fulfillment_statuses: list[OrderFulfillmentStatus], 
   include_canceled: bool = True,
   include_closed: bool = True,
   created_from: datetime = None, 
   created_to: datetime = None,
 ):
-  if len(statuses) > 0:
-    stmt = stmt.where(Order.status.in_(statuses))
+  if len(fulfillment_statuses) > 0:
+    stmt = stmt.where(Order.fulfillment_status.in_([s.name for s in fulfillment_statuses]))
   if not include_canceled:
     stmt = stmt.where(Order.canceled_at.is_(None))
   if not include_closed: # if exclude closed orders
@@ -90,7 +91,7 @@ def _filter_orders(
 
 def get_all_orders(
   db: Session, 
-  statuses: list[OrderStatus], 
+  fulfillment_statuses: list[OrderFulfillmentStatus], 
   include_canceled: bool = True,
   include_closed: bool = True,
   created_from: datetime = None, 
@@ -102,7 +103,7 @@ def get_all_orders(
   )
   stmt = _filter_orders(
     stmt, 
-    statuses=statuses, 
+    fulfillment_statuses=fulfillment_statuses, 
     include_canceled=include_canceled,
     include_closed=include_closed,
     created_from=created_from, 
