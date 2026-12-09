@@ -34,7 +34,8 @@ from models import (
   NicLevel, 
   Order, 
   Fulfillment,
-  OrderActivityType, 
+  OrderActivityType,
+  OrderFulfillmentStatus, 
   OrderStatus,
 )
 
@@ -118,9 +119,10 @@ def sync_fulfillment_and_order_status(
     fulfillment.status = FulfillmentStatus.PUMPED
   else:
     fulfillment.status = FulfillmentStatus.FULFILLED
-    updated_at_utc = get_today("UTC")
-    fulfillment.fulfilled_at = updated_at_utc
-    fulfillment.updated_at = updated_at_utc
+    if fulfillment.fulfilled_at is None:
+      updated_at_utc = get_today("UTC")
+      fulfillment.fulfilled_at = updated_at_utc
+      fulfillment.updated_at = updated_at_utc
 
   order = fulfillment.order
   if order is None or order.is_canceled:
@@ -130,58 +132,107 @@ def sync_fulfillment_and_order_status(
   if not fulfillments:
     return
 
-  total_ordered = order.ordered_quantity
-  total_labeled = sum((f.labeled_quantity or 0) for f in fulfillments)
-
-  if total_labeled >= total_ordered and all(
-    f.status == FulfillmentStatus.FULFILLED for f in fulfillments
-  ):
-    new_status = OrderStatus.FULFILLED
+  if order.fulfillment_status == OrderFulfillmentStatus.FULFILLED and not order.is_closed:
+    total_labeled = sum((f.labeled_quantity or 0) for f in order.batch_fulfillments)
     if order.fulfilled_quantity is None:
       order.fulfilled_quantity = total_labeled
-  elif any(
-    f.status
-    in (
-      FulfillmentStatus.MIXING,
-      FulfillmentStatus.PUMPING,
-      FulfillmentStatus.PUMPED,
-      FulfillmentStatus.FULFILLED,
-    )
-    or f.pumped_quantity > 0
-    for f in fulfillments
-  ):
-    new_status = OrderStatus.IN_PROGRESS
-  else:
-    new_status = OrderStatus.PENDING
 
-  if order.status != new_status:
-    old_status = order.status
-    order.status = new_status
     updated_at_utc = get_today("UTC")
+    order.closed_at = updated_at_utc
     order.updated_at = updated_at_utc
-    
+
     create_order_activity_log(
       db=db,
       order=order,
-      type=OrderActivityType.CHANGE_STATUS,
+      type=OrderActivityType.TOGGLE_ARCHIVED,
       triggered_at=updated_at_utc,
-      old_value=old_status.name,
-      new_value=new_status.name,
+      old_value=str(False),
+      new_value=str(True),
     )
     
-    if new_status == OrderStatus.FULFILLED and not order.is_closed:
-      updated_at_utc = get_today("UTC")
-      order.closed_at = updated_at_utc
-      order.updated_at = updated_at_utc
+    
+# def sync_fulfillment_and_order_status(
+#   db: Session,
+#   fulfillment: Fulfillment,
+# ) -> None:
+#   has_active_pump = any(pl.pumped_at is None for pl in fulfillment.pump_logs)
+  
+#   if fulfillment.batch_id is None or fulfillment.batch is None:
+#     fulfillment.status = FulfillmentStatus.NEEDS_MIXING
+#   elif not fulfillment.batch.is_mixed:
+#     fulfillment.status = FulfillmentStatus.MIXING
+#   elif has_active_pump:
+#     fulfillment.status = FulfillmentStatus.PUMPING
+#   elif fulfillment.pumped_quantity < fulfillment.quantity:
+#     fulfillment.status = FulfillmentStatus.READY_TO_PUMP
+#   elif fulfillment.labeled_quantity < fulfillment.quantity:
+#     fulfillment.status = FulfillmentStatus.PUMPED
+#   else:
+#     fulfillment.status = FulfillmentStatus.FULFILLED
+#     updated_at_utc = get_today("UTC")
+#     fulfillment.fulfilled_at = updated_at_utc
+#     fulfillment.updated_at = updated_at_utc
+
+#   order = fulfillment.order
+#   if order is None or order.is_canceled:
+#     return
+
+#   fulfillments = order.batch_fulfillments
+#   if not fulfillments:
+#     return
+
+#   total_ordered = order.ordered_quantity
+#   total_labeled = sum((f.labeled_quantity or 0) for f in fulfillments)
+
+#   if total_labeled >= total_ordered and all(
+#     f.status == FulfillmentStatus.FULFILLED for f in fulfillments
+#   ):
+#     new_status = OrderStatus.FULFILLED
+#     if order.fulfilled_quantity is None:
+#       order.fulfilled_quantity = total_labeled
+#   elif any(
+#     f.status
+#     in (
+#       FulfillmentStatus.MIXING,
+#       FulfillmentStatus.PUMPING,
+#       FulfillmentStatus.PUMPED,
+#       FulfillmentStatus.FULFILLED,
+#     )
+#     or f.pumped_quantity > 0
+#     for f in fulfillments
+#   ):
+#     new_status = OrderStatus.IN_PROGRESS
+#   else:
+#     new_status = OrderStatus.PENDING
+
+#   if order.status != new_status:
+#     old_status = order.status
+#     order.status = new_status
+#     updated_at_utc = get_today("UTC")
+#     order.updated_at = updated_at_utc
+    
+#     create_order_activity_log(
+#       db=db,
+#       order=order,
+#       type=OrderActivityType.CHANGE_STATUS,
+#       triggered_at=updated_at_utc,
+#       old_value=old_status.name,
+#       new_value=new_status.name,
+#     )
+    
+#     if new_status == OrderStatus.FULFILLED and not order.is_closed:
+#       updated_at_utc = get_today("UTC")
+#       order.closed_at = updated_at_utc
+#       order.updated_at = updated_at_utc
       
-      create_order_activity_log(
-        db=db,
-        order=order,
-        type=OrderActivityType.TOGGLE_ARCHIVED,
-        triggered_at=updated_at_utc,
-        old_value=str(False),
-        new_value=str(True),
-      )
+#       create_order_activity_log(
+#         db=db,
+#         order=order,
+#         type=OrderActivityType.TOGGLE_ARCHIVED,
+#         triggered_at=updated_at_utc,
+#         old_value=str(False),
+#         new_value=str(True),
+#       )
 
 
 def allocate_demand_to_fulfillments(
