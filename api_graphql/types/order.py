@@ -11,7 +11,7 @@ from models import Order
 
 from api_graphql.types.feedback import Feedback
 
-from api_graphql.types.enums import OrderStatusEnum
+from api_graphql.types.enums import OrderFulfillmentStatusEnum, OrderStatusEnum
 
 from api_graphql.types.eliquid import EliquidIdentifierInput
 
@@ -56,6 +56,10 @@ class OrderType(relay.Node):
     )
     
   # --- IDENTIFYING HELPERS ---
+  @strawberry.field
+  def fulfillment_status(self) -> OrderFulfillmentStatusEnum | None:
+    return OrderFulfillmentStatusEnum[self._model.fulfillment_status.name] if self._model.fulfillment_status is not None else None
+  
   @strawberry.field
   def is_canceled(self) -> bool:
     return self._model.is_canceled

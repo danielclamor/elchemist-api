@@ -576,6 +576,12 @@ class OrderCounter(Base):
   last_number: Mapped[int] = mapped_column(Integer, nullable=False, default=999)
 
 
+class OrderFulfillmentStatus(enum.Enum):
+  FULFILLED = "fulfilled"
+  IN_PROGRESS = "in_progress"
+  PENDING = "pending"
+
+
 class OrderStatus(enum.Enum):
   FULFILLED = "fulfilled"
   IN_PROGRESS = "in_progress"
@@ -634,6 +640,41 @@ class Order(Base):
   )
   
   # --- IDENTIFYING HELPERS ---
+  @property
+  def fulfillment_status(self) -> OrderFulfillmentStatus | None:
+    if self.canceled_at is not None:
+      return None
+    
+    fulfillments = self.batch_fulfillments
+    if not fulfillments:
+      return OrderFulfillmentStatus.PENDING
+    
+    total_labeled = sum((f.labeled_quantity or 0) for f in fulfillments)
+    if total_labeled >= self.ordered_quantity and all(
+      f.status == FulfillmentStatus.FULFILLED for f in fulfillments
+    ): return OrderFulfillmentStatus.FULFILLED
+    
+    if any(
+      f.status
+      in (
+        FulfillmentStatus.MIXING,
+        FulfillmentStatus.PUMPING,
+        FulfillmentStatus.PUMPED,
+        FulfillmentStatus.FULFILLED,
+      )
+      or f.pumped_quantity > 0
+      or len(f.pump_logs) > 0
+      or (
+        f.batch is not None
+        and f.batch.mixed_at is not None
+        and f.batch.mixed_at > self.created_at
+      )
+      for f in fulfillments
+    ):
+      return OrderFulfillmentStatus.IN_PROGRESS
+
+    return OrderFulfillmentStatus.PENDING
+  
   @property
   def is_canceled(self) -> bool:
     return self.canceled_at is not None
