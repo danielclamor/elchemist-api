@@ -372,7 +372,7 @@ def adjust_order_quantity(
   
   if order.is_canceled:
     return OrderUpdatePayload(
-      order=None,
+      order=OrderType.from_model(order),
       feedback=Feedback(
         status=FeedbackStatusEnum.FAILED,
         message=f"Cannot edit quantity of a canceled order."
@@ -381,21 +381,21 @@ def adjust_order_quantity(
   
   if order.is_closed:
     return OrderUpdatePayload(
-      order=None,
+      order=OrderType.from_model(order),
       feedback=Feedback(
         status=FeedbackStatusEnum.FAILED,
         message=f"Cannot edit quantity of a closed order."
       )
     )
 
-  if order.status == OrderStatus.FULFILLED:
-    return OrderUpdatePayload(
-      order=None,
-      feedback=Feedback(
-        status=FeedbackStatusEnum.FAILED,
-        message="Cannot edit quantity of a fulfilled order.",
-      ),
-    )    
+  # if order.status == OrderStatus.FULFILLED:
+  #   return OrderUpdatePayload(
+  #     order=None,
+  #     feedback=Feedback(
+  #       status=FeedbackStatusEnum.FAILED,
+  #       message="Cannot edit quantity of a fulfilled order.",
+  #     ),
+  #   )    
   
   # if order.total_labeled_quantity > 0:
   #   return OrderUpdatePayload(
@@ -408,7 +408,7 @@ def adjust_order_quantity(
 
   if new_quantity <= 0:
     return OrderUpdatePayload(
-      order=None,
+      order=OrderType.from_model(order),
       feedback=Feedback(
         status=FeedbackStatusEnum.FAILED,
         message=f"Order quantity must be greater than 0.",
