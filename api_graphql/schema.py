@@ -114,7 +114,6 @@ from api_graphql.types.eliquid import (
 from api_graphql.types.enums import (
   FulfillmentStatusEnum,
   OrderFulfillmentStatusEnum,
-  OrderStatusEnum,
 )
 from api_graphql.types.flavor import FlavorIdentifierInput, FlavorType
 from api_graphql.types.flavoring_option import (
@@ -184,7 +183,7 @@ from api_graphql.types.recipe import (
   RecipeInput,
   RecipeType,
 )
-from models import FulfillmentStatus, OrderFulfillmentStatus, OrderStatus
+from models import FulfillmentStatus, OrderFulfillmentStatus
 
 
 def _cursor_index(cursor: str) -> int:

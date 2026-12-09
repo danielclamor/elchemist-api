@@ -58,12 +58,6 @@ class ProductionOrderActivityTypeEnum(enum.Enum):
   CANCEL_ORDER = "is_canceled"
   
 @strawberry.enum
-class OrderStatusEnum(enum.Enum):
-  FULFILLED = "fulfilled"
-  IN_PROGRESS = "in_progress"
-  PENDING = "pending"
-  
-@strawberry.enum
 class OrderFulfillmentStatusEnum(enum.Enum):
   FULFILLED = "fulfilled"
   IN_PROGRESS = "in_progress"

@@ -45,7 +45,6 @@ from models import (
   Fulfillment, 
   OrderCounter,
   OrderFulfillmentStatus, 
-  OrderStatus,
 )
 
 from api_graphql.types.order import (
@@ -254,7 +253,6 @@ def create_order(
       eliquid_id=eliquid.id,
       custom_nic_level=normalized_custom_nic,
       ordered_quantity=input.order_quantity,
-      status=OrderStatus.PENDING,
       is_priority=input.is_priority,
       created_at=created_at_utc,
       updated_at=created_at_utc,
@@ -535,29 +533,6 @@ def adjust_order_quantity(
       message=None,
     )
   )
-  
-
-def change_order_status(
-  db: Session,
-  order: Order,
-  new_status: OrderStatus
-) -> None:
-  if order.status != new_status:
-    old_status = order.status
-    order.status = new_status
-  
-    updated_at_utc = get_today("UTC")
-    
-    order.updated_at = updated_at_utc
-    
-    create_order_activity_log(
-      db=db,
-      order=order,
-      type=OrderActivityType.CHANGE_STATUS,
-      triggered_at=updated_at_utc,
-      old_value=old_status.name,
-      new_value=new_status.name,
-    )
 
 
 def toggle_order_canceled(
@@ -805,7 +780,7 @@ def close_order(
       ),
     )
 
-  if order.status != OrderStatus.FULFILLED and not order.is_canceled:
+  if order.status != OrderFulfillmentStatus.FULFILLED and not order.is_canceled:
     return OrderUpdatePayload(
       order=None,
       feedback=Feedback(
@@ -927,7 +902,7 @@ def reallocate_order_demand(
       ),
     )
 
-  if order.is_canceled or order.is_closed or order.status == OrderStatus.FULFILLED:
+  if order.is_canceled or order.is_closed or order.status == OrderFulfillmentStatus.FULFILLED:
     return OrderUpdatePayload(
       order=None,
       feedback=Feedback(

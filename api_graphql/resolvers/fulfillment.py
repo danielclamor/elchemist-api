@@ -36,7 +36,6 @@ from models import (
   Fulfillment,
   OrderActivityType,
   OrderFulfillmentStatus, 
-  OrderStatus,
 )
 
 

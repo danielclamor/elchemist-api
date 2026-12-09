@@ -590,13 +590,13 @@ class OrderFulfillmentStatus(enum.Enum):
   PENDING = "pending"
 
 
-class OrderStatus(enum.Enum):
-  FULFILLED = "fulfilled"
-  IN_PROGRESS = "in_progress"
-  PENDING = "pending"
+# class OrderStatus(enum.Enum):
+#   FULFILLED = "fulfilled"
+#   IN_PROGRESS = "in_progress"
+#   PENDING = "pending"
 
 
-order_status_enum = Enum(OrderStatus, name="orderstatus")
+# order_status_enum = Enum(OrderStatus, name="orderstatus")
 
 
 class Order(Base):
@@ -615,12 +615,10 @@ class Order(Base):
   eliquid_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("eliquids.id"), index=True)
 
   # Populated ONLY when eliquid.nic_level == NicLevel.CUSTOM (e.g., 1.5, 4.5, 12.0 mg/mL)
-  # custom_nic_level_mg: Mapped[Decimal | None] = mapped_column(Numeric(4, 1), nullable=True)
   custom_nic_level: Mapped[String | None] = mapped_column(String(20), nullable=True)
 
   ordered_quantity: Mapped[int]
   fulfilled_quantity: Mapped[int | None]
-  status: Mapped[OrderStatus] = mapped_column(order_status_enum, default=OrderStatus.PENDING)
   is_priority: Mapped[bool] = mapped_column(Boolean, default=False)
   is_overrun: Mapped[bool] = mapped_column(Boolean, default=False, server_default=text("false"))
 
@@ -775,24 +773,12 @@ class Order(Base):
       return formula.compute_target_nic_str(physical_mg)
     return formula.compute_target_nic_str(self.eliquid.nic_level.mg)
   
-  # def resolve_target_nic_str(self, selected_formula: "Formula | None" = None) -> Decimal | None:
-  #   """Resolves target_nic_str using either the Eliquid's fixed formula or the user-picked formula."""
-  #   formula = selected_formula or self.eliquid.formula
-  #   if formula is None:
-  #     return None
-
-  #   if self.eliquid.nic_level == NicLevel.CUSTOM:
-  #     if self.custom_nic_level_mg is None:
-  #       return None
-  #     return formula.compute_target_nic_str(self.custom_nic_level_mg)
-
-  #   return formula.target_nic_str
-
   def __repr__(self) -> str:
     return (
       f"<Order {self.order_number!r} "
       f"eliquid={self.eliquid.description!r} "
-      f"quantity={self.ordered_quantity} status={self.status.value}>"
+      f"quantity={self.ordered_quantity} "
+      f"fulfillment_status={self.fulfillment_status.value}>"
     )
 
 
@@ -1063,7 +1049,11 @@ class Batch(Base):
     return False
 
   def __repr__(self) -> str:
-    return f"<Batch {self.batch_number or self.id!r} status={self.status.value}>"
+    return (
+      f"<Batch {self.batch_number or self.id!r} "
+      f"mixed_at={self.mixed_at} "
+      f"depleted_at={self.depleted_at}>"
+    )
 
 
 class BatchCounter(Base):

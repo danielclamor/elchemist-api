@@ -11,7 +11,7 @@ from models import Order
 
 from api_graphql.types.feedback import Feedback
 
-from api_graphql.types.enums import OrderFulfillmentStatusEnum, OrderStatusEnum
+from api_graphql.types.enums import OrderFulfillmentStatusEnum
 
 from api_graphql.types.eliquid import EliquidIdentifierInput
 
@@ -27,7 +27,6 @@ class OrderType(relay.Node):
   ordered_quantity: int
   fulfilled_quantity: int | None
   custom_nic_level: str | None
-  status: OrderStatusEnum
   is_priority: bool
   is_overrun: bool
   closed_at: datetime | None
@@ -45,7 +44,6 @@ class OrderType(relay.Node):
       ordered_quantity=o.ordered_quantity,
       fulfilled_quantity=o.fulfilled_quantity,
       custom_nic_level=o.custom_nic_level,
-      status=OrderStatusEnum[o.status.name],
       is_priority=o.is_priority,
       is_overrun=o.is_overrun,
       closed_at=o.closed_at,

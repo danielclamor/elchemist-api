@@ -38,7 +38,6 @@ from models import (
   OrderActivityLog,
   OrderActivityType,
   OrderCounter,
-  OrderStatus,
   PumpLog,
 )
 
@@ -588,7 +587,6 @@ def pump_extra_eliquid_from_batch(
       eliquid_id=eliquid.id,
       custom_nic_level=custom_nic_level,
       ordered_quantity=bottles_pumped,
-      status=OrderStatus.IN_PROGRESS,
       is_overrun=True,
     )
     overrun_order.eliquid = eliquid
