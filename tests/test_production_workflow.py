@@ -180,7 +180,6 @@ query Order($identifier: OrderIdentifierInput!) {
   order(identifier: $identifier) {
     id
     orderNumber
-    status
     fulfillmentStatus
     orderedQuantity
     fulfilledQuantity
@@ -206,7 +205,6 @@ mutation OrderCreate($input: OrderCreateInput!) {
     order {
       id
       orderNumber
-      status
       fulfillmentStatus
       orderedQuantity
       fulfilledQuantity
@@ -239,7 +237,6 @@ mutation OrderAdjustQuantity(
     order {
       id
       orderNumber
-      status
       fulfillmentStatus
       orderedQuantity
       fulfilledQuantity
@@ -268,7 +265,6 @@ mutation ReopenOrder($identifier: OrderIdentifierInput!) {
     order {
       id
       orderNumber
-      status
       fulfillmentStatus
       orderedQuantity
       fulfilledQuantity
@@ -306,6 +302,7 @@ mutation BatchCreate(
       isCustomMix
       targetNicStr
       physicalRemainingMl
+      batchVolumeMl
     }
   }
 }
@@ -432,7 +429,6 @@ mutation OrderReallocate($identifier: OrderIdentifierInput!) {
     order {
       id
       orderNumber
-      status
       batchFulfillments {
         fulfillmentNumber
         status
@@ -492,6 +488,7 @@ def test_full_order_to_label_workflow_and_premix_fifo(gql, seed_catalog):
     "fulfillmentIdentifiers": [{"fulfillmentNumber": f1["fulfillmentNumber"]}],
   })["batchCreate"]
   assert batch_res["feedback"]["status"] == "SUCCESS"
+  assert batch_res["batch"]["batchVolumeMl"] == 1200.0
   batch_id = batch_res["batch"]["id"]
   
   order1 = gql(QUERY_ORDER, {"identifier": {"id": order1["id"]}})["order"]
