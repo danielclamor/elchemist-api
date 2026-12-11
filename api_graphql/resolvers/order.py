@@ -916,23 +916,57 @@ def reallocate_order_demand(
     for f in order.batch_fulfillments
     if f.status == FulfillmentStatus.NEEDS_MIXING and f.batch_id is None and f.pumped_quantity == 0
   ]
+  
+  depleted_splits = [
+    f
+    for f in order.batch_fulfillments
+    if f.batch_id is not None
+    and f.batch is not None
+    and f.batch.depleted_at is not None
+    and (f.pumped_quantity or 0) < f.quantity
+  ]
 
-  if not unmixed_splits:
+  if not unmixed_splits and not depleted_splits:
     return OrderUpdatePayload(
       order=OrderType.from_model(order),
       feedback=Feedback(
         status=FeedbackStatusEnum.CANCELLED,
-        message="Order has no unallocated NEEDS_MIXING fulfillments to reallocate.",
+        message="Order has no unallocated NEEDS_MIXING fulfillments nor depleted batch fulfillments to reallocate.",
       ),
     )
+  
+  if any(
+    f.active_pump_log is not None
+    for f in depleted_splits
+  ):
+    return OrderUpdatePayload(
+      order=None,
+      feedback=Feedback(
+        status=FeedbackStatusEnum.FAILED,
+        message="Complete or cancel active pump sessions before reallocating depleted fulfillments.",
+      ),
+    )
+    
 
-  bottles_to_reallocate = sum(f.quantity for f in unmixed_splits)
+  bottles_to_reallocate = sum(f.quantity for f in unmixed_splits) + sum(
+    f.quantity - (f.pumped_quantity or 0) for f in depleted_splits
+  )
 
   try:
     for f in unmixed_splits:
       order.batch_fulfillments.remove(f)
       db.delete(f)
-    db.flush()
+    
+    for f in depleted_splits:
+      pumped = f.pumped_quantity or 0
+      if pumped == 0:
+        order.batch_fulfillments.remove(f)
+        db.delete(f)
+      else:
+        f.quantity = pumped
+        sync_fulfillment_and_order_status(db, f)
+    
+    db.flush()    
 
     allocate_demand_to_fulfillments(
       db=db,
