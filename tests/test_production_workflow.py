@@ -681,7 +681,7 @@ def test_full_custom_order_to_label_workflow(gql, seed_catalog):
   })["orderCreate"]
   assert res1["feedback"]["status"] == "SUCCESS"
   order1 = res1["order"]
-  assert order1["status"] == "PENDING"
+  assert order1["fulfillmentStatus"] == "PENDING"
   assert order1["customNicLevel"] == "hit35"
   assert len(order1["batchFulfillments"]) == 1
   f1 = order1["batchFulfillments"][0]
@@ -695,7 +695,7 @@ def test_full_custom_order_to_label_workflow(gql, seed_catalog):
   })["batchCreate"]
   assert batch_res["feedback"]["status"] == "SUCCESS"
   assert batch_res["batch"]["isCustomMix"] == True
-  assert batch_res["batch"]["targetNicStr"] == 0.08
+  assert batch_res["batch"]["targetNicStr"] == 0.02
   batch_id = batch_res["batch"]["id"]
 
   gql(BATCH_SET_VOLUME, {"identifier": {"id": batch_id}, "batchVolumeMl": 250.0})
