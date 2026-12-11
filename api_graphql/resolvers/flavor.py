@@ -85,9 +85,10 @@ def _filter_flavors(stmt, search_string:str=None):
   return stmt
 
 def get_all_flavors(db: Session, search_string: Optional[str] = None) -> list[Flavor]:
-  search_string = search_string.lower()
   stmt = select(Flavor)
-  stmt = _filter_flavors(stmt, search_string).order_by(Flavor.name.desc())
+  if search_string is not None:
+    search_string = search_string.lower()
+    stmt = _filter_flavors(stmt, search_string).order_by(Flavor.name.desc())
   return db.scalars(stmt).unique().all()
 
 def get_or_create_flavor(
