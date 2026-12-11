@@ -101,21 +101,21 @@ nic_level_enum = Enum(NicLevel, name="niclevel")
 
 
 # Map option value -> physical nicotine strength in mg/mL
-ALLOWED_CUSTOM_NIC_MG: dict[str, Decimal] = {
-  **{f"{i / 2:g}mg": (Decimal(i) / Decimal(2)).quantize(Decimal("0.1")) for i in range(0, 41)},
-  "hit35": Decimal("20.0"),
-  "hit50": Decimal("20.0"),
+ALLOWED_CUSTOM_NIC_MG: dict[str, (Decimal, str)] = {
+  **{f"MG_{i / 2:g}".replace(".", "_"): ((Decimal(i) / Decimal(2)).quantize(Decimal("0.1")), f"{i / 2:g}mg") for i in range(0, 41)},
+  "HIT_35": (Decimal("20.0"), "hit35"),
+  "HIT_50": (Decimal("20.0"), "hit50"),
 }
 
 
 def parse_custom_nic_to_physical_mg(custom_nic: str) -> Decimal:
-  normalized = custom_nic.strip().lower()
+  normalized = custom_nic.strip()
   if normalized not in ALLOWED_CUSTOM_NIC_MG:
     raise ValueError(
       f"Invalid custom nicotine level '{custom_nic}'. "
-      "Must be 0mg-20mg (in 0.5mg increments), 'hit35', or 'hit50'."
+      "Must be MG_0-MG_20 (in 0.5mg increments as 0_5), 'HIT_35', or 'HIT_50'."
     )
-  return ALLOWED_CUSTOM_NIC_MG[normalized]
+  return ALLOWED_CUSTOM_NIC_MG[normalized][0]
 
 
 class Flavor(Base):

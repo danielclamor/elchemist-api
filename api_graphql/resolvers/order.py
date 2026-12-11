@@ -221,7 +221,7 @@ def create_order(
   
   normalized_custom_nic: str | None = None
   if has_custom_nic:
-    normalized_custom_nic = str(input.custom_nic_level).strip().lower()
+    normalized_custom_nic = str(input.custom_nic_level).strip()
     if normalized_custom_nic not in ALLOWED_CUSTOM_NIC_MG:
       return OrderCreatePayload(
         order=None,
@@ -229,7 +229,7 @@ def create_order(
           status=FeedbackStatusEnum.FAILED,
           message=(
             f"Invalid custom nicotine level '{input.custom_nic_level}'. "
-            "Must be 0mg-20mg (in 0.5mg increments), 'hit35', or 'hit50'."
+            "Must be MG_0-MG_20 (in 0.5mg increments as 0_5), 'HIT_35', or 'HIT_50'."
           ),
         ),
       )
