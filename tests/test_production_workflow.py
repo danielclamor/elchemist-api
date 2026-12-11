@@ -106,18 +106,7 @@ def seed_catalog(db_session):
     target_pg=Decimal("0.300000"),
     nic_base_nic_str=Decimal("0.100000"),
   )
-  formula_old_mix = Formula(
-    slug="blue-razz-ice-old-mix",
-    name="Blue Razz Ice Custom Base",
-    nic_level=NicLevel.MG_0,
-    flavor_id=flavor.id,
-    is_old_mix=True,
-    target_nic_str=Decimal("0.000000"),
-    target_vg=Decimal("0.700000"),
-    target_pg=Decimal("0.300000"),
-    nic_base_nic_str=Decimal("0.100000"),
-  )
-  db_session.add_all([formula_3mg, formula_old_mix])
+  db_session.add_all([formula_3mg, formula_6mg])
   db_session.flush()
 
   eliquid_60ml_3mg = Eliquid(
@@ -163,7 +152,6 @@ def seed_catalog(db_session):
     "flavor": flavor,
     "formula_3mg": formula_3mg,
     "formula_6mg": formula_6mg,
-    "formula_custom": formula_old_mix,
     "eliquid_60ml_3mg": eliquid_60ml_3mg,
     "eliquid_60ml_6mg": eliquid_60ml_6mg,
     "eliquid_120ml_3mg": eliquid_120ml_3mg,
@@ -175,7 +163,7 @@ def seed_catalog(db_session):
 # GraphQL Documents (matching api_graphql/schema.py)
 # ---------------------------------------------------------------------------
 
-QUERY_ORDER = """
+ORDER_QUERY = """
 query Order($identifier: OrderIdentifierInput!) {
   order(identifier: $identifier) {
     id
@@ -491,7 +479,7 @@ def test_full_order_to_label_workflow_and_premix_fifo(gql, seed_catalog):
   assert batch_res["batch"]["batchVolumeMl"] == 1200.0
   batch_id = batch_res["batch"]["id"]
   
-  order1 = gql(QUERY_ORDER, {"identifier": {"id": order1["id"]}})["order"]
+  order1 = gql(ORDER_QUERY, {"identifier": {"id": order1["id"]}})["order"]
   assert order1["fulfillmentStatus"] == "IN_PROGRESS"
   f1 = order1["batchFulfillments"][0]
 
@@ -572,7 +560,7 @@ def test_full_order_to_label_workflow_and_premix_fifo(gql, seed_catalog):
   assert labeled["feedback"]["status"] == "SUCCESS"
   assert labeled["fulfillment"]["status"] == "FULFILLED"
   
-  order1 = gql(QUERY_ORDER, {"identifier": {"id": order1["id"]}})["order"]
+  order1 = gql(ORDER_QUERY, {"identifier": {"id": order1["id"]}})["order"]
   assert order1["fulfillmentStatus"] == "FULFILLED"
   
   labeled2 = gql(FULFILLMENT_LABEL, {
@@ -582,7 +570,7 @@ def test_full_order_to_label_workflow_and_premix_fifo(gql, seed_catalog):
   assert labeled2["feedback"]["status"] == "SUCCESS"
   assert labeled2["fulfillment"]["status"] == "FULFILLED"
   
-  extra_order = gql(QUERY_ORDER, {"identifier": {"id": extra_order["id"]}})["order"]
+  extra_order = gql(ORDER_QUERY, {"identifier": {"id": extra_order["id"]}})["order"]
   assert extra_order["fulfillmentStatus"] == "FULFILLED"
   
 def test_order_cancel_frees_unpumped_premix_and_blocks_pumped_or_labeled_orders(gql, seed_catalog):
@@ -619,7 +607,7 @@ def test_order_cancel_frees_unpumped_premix_and_blocks_pumped_or_labeled_orders(
   assert cancel_o2["order"]["isCanceled"] is True
   assert cancel_o2["order"]["isClosed"] is True
   assert cancel_o2["order"]["batchFulfillments"] == []
-  canceled_o2 = gql(QUERY_ORDER, {"identifier": {"id": o2["id"]}})["order"]
+  canceled_o2 = gql(ORDER_QUERY, {"identifier": {"id": o2["id"]}})["order"]
   assert canceled_o2["fulfillmentStatus"] == None
 
   # Order 3 (4 bottles = 480mL) can now claim the freed 480mL premix
@@ -676,7 +664,7 @@ def test_full_custom_order_to_label_workflow(gql, seed_catalog):
 
   # 2. Create batch from f1, set 250mL, mark MIXED
   batch_res = gql(BATCH_CREATE, {
-    "formulaIdentifier": {"slug": "blue-razz-ice-old-mix"},
+    "formulaIdentifier": {"slug": "blue-razz-ice-3mg"},
     "fulfillmentIdentifiers": [{"fulfillmentNumber": f1["fulfillmentNumber"]}],
   })["batchCreate"]
   assert batch_res["feedback"]["status"] == "SUCCESS"
@@ -823,7 +811,7 @@ def test_order_adjust_quantity_with_premix_fifo(gql, seed_catalog):
   assert labeled2["feedback"]["status"] == "SUCCESS"
   assert labeled2["fulfillment"]["status"] == "FULFILLED"
   
-  order = gql(QUERY_ORDER, {"identifier": {"id": order["id"]}})["order"]
+  order = gql(ORDER_QUERY, {"identifier": {"id": order["id"]}})["order"]
   assert order["fulfillmentStatus"] == "FULFILLED"
   assert order["isClosed"] == True
   
@@ -951,6 +939,6 @@ def test_order_reopen_then_adjust_quantity(gql, seed_catalog):
   assert labeled2["feedback"]["status"] == "SUCCESS"
   assert labeled2["fulfillment"]["status"] == "FULFILLED"
   
-  order = gql(QUERY_ORDER, {"identifier": {"id": order["id"]}})["order"]
+  order = gql(ORDER_QUERY, {"identifier": {"id": order["id"]}})["order"]
   assert order["fulfillmentStatus"] == "FULFILLED"
   assert order["isClosed"] == True
