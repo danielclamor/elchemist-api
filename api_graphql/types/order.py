@@ -84,6 +84,10 @@ class OrderType(relay.Node):
   
   # --- NICOTINE & VOLUME HELPERS ---
   @strawberry.field
+  def effective_nic_level_label(self) -> str | None:
+    return self._model.effective_nic_level_label
+  
+  @strawberry.field
   def effective_nic_level_mg(self) -> float | None:
     return self._model.effective_nic_level_mg
   

@@ -742,9 +742,15 @@ class Order(Base):
 
   # --- NICOTINE & VOLUME HELPERS ---
   @property
+  def effective_nic_level_label(self) -> str | None:
+    if self.eliquid.nic_level == NicLevel.CUSTOM:
+      return self.custom_nic_level
+    return self.eliquid.nic_level.label if self.eliquid.nic_level.label is not None else None
+  
+  @property
   def effective_nic_level_mg(self) -> Decimal | None:
     if self.eliquid.nic_level == NicLevel.CUSTOM:
-      return self.custom_nic_level_mg if self.custom_nic_level_mg is not None else None
+      return parse_custom_nic_to_physical_mg(self.custom_nic_level) if self.custom_nic_level is not None else None
     return self.eliquid.nic_level.mg if self.eliquid.nic_level.mg is not None else None
 
   @property
