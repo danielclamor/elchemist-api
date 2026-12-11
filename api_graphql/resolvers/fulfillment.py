@@ -379,7 +379,7 @@ def release_demand_from_fulfillments(
     if excess_ml <= 0:
       break
 
-    bottle_ml = Decimal(f.eliquid_bottle_size_ml)
+    bottle_ml = Decimal(f.order.eliquid.bottle_size.ml)
     if bottle_ml <= 0:
       continue
 
