@@ -105,6 +105,9 @@ def sync_fulfillment_and_order_status(
   fulfillment: Fulfillment,
 ) -> None:
   has_active_pump = any(pl.pumped_at is None for pl in fulfillment.pump_logs)
+  asked = fulfillment.quantity
+  pumped = fulfillment.pumped_quantity or 0
+  labeled = fulfillment.labeled_quantity or 0
   
   if fulfillment.batch_id is None or fulfillment.batch is None:
     fulfillment.status = FulfillmentStatus.NEEDS_MIXING
@@ -112,9 +115,16 @@ def sync_fulfillment_and_order_status(
     fulfillment.status = FulfillmentStatus.MIXING
   elif has_active_pump:
     fulfillment.status = FulfillmentStatus.PUMPING
-  elif fulfillment.pumped_quantity < fulfillment.quantity:
+  elif fulfillment.batch.is_depleted and pumped < asked:
+    # Batch ran out before reaching asked quantity:
+    # Let labeler finish any already-pumped bottles first; once labeled (or if 0 pumped), queue shortfall as NEEDS_MIXING
+    if labeled < pumped:
+      fulfillment.status = FulfillmentStatus.PUMPED
+    else:
+      fulfillment.status = FulfillmentStatus.NEEDS_MIXING
+  elif pumped < asked:
     fulfillment.status = FulfillmentStatus.READY_TO_PUMP
-  elif fulfillment.labeled_quantity < fulfillment.quantity:
+  elif labeled < asked:
     fulfillment.status = FulfillmentStatus.PUMPED
   else:
     fulfillment.status = FulfillmentStatus.FULFILLED
