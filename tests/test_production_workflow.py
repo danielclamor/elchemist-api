@@ -109,6 +109,15 @@ def seed_catalog(db_session):
   db_session.add_all([formula_3mg, formula_6mg])
   db_session.flush()
 
+  eliquid_30ml_3mg = Eliquid(
+    sku="BRI-30-3MG-CLR",
+    description="Blue Razz Ice 30mL 3mg Clear",
+    flavor_id=flavor.id,
+    bottle_size=BottleSize.ML_30,
+    nic_level=NicLevel.MG_3,
+    bottle_color=BottleColor.CLEAR,
+    formula_id=formula_3mg.id,
+  )
   eliquid_60ml_3mg = Eliquid(
     sku="BRI-60-3MG-CLR",
     description="Blue Razz Ice 60mL 3mg Clear",
@@ -145,13 +154,14 @@ def seed_catalog(db_session):
     bottle_color=BottleColor.CLEAR,
     formula_id=None,
   )
-  db_session.add_all([eliquid_60ml_3mg, eliquid_60ml_6mg, eliquid_120ml_3mg, eliquid_120ml_custom])
+  db_session.add_all([eliquid_30ml_3mg, eliquid_60ml_3mg, eliquid_60ml_6mg, eliquid_120ml_3mg, eliquid_120ml_custom])
   db_session.flush()
 
   return {
     "flavor": flavor,
     "formula_3mg": formula_3mg,
     "formula_6mg": formula_6mg,
+    "eliquid_30ml_3mg": eliquid_30ml_3mg,
     "eliquid_60ml_3mg": eliquid_60ml_3mg,
     "eliquid_60ml_6mg": eliquid_60ml_6mg,
     "eliquid_120ml_3mg": eliquid_120ml_3mg,
@@ -320,6 +330,21 @@ mutation BatchMarkMixed($id: ID!) {
 }
 """
 
+BATCH_MARK_DEPLETED = """
+mutation BatchMarkDepleted($identifier: BatchIdentifierInput!) {
+  batchMarkDepleted(identifier: $identifier) {
+    feedback { status message }
+    batch {
+      id
+      batchNumber
+      isMixed
+      physicalRemainingMl
+      orderFulfillments { id fulfillmentNumber status quantity }
+    }
+  }
+}
+"""
+
 BATCH_ADJUST_REMAINING = """
 mutation BatchAdjustRemaining($identifier: BatchIdentifierInput!, $physicalRemainingMl: Float!) {
   batchAdjustRemainingMl(identifier: $identifier, physicalRemainingMl: $physicalRemainingMl) {
@@ -393,7 +418,8 @@ mutation PumpExtra(
       batch { isDepleted } 
       fulfillment {
         id 
-        fulfillmentNumber 
+        fulfillmentNumber
+        status
         order { id orderNumber fulfillmentStatus }
       }
     }
@@ -401,9 +427,9 @@ mutation PumpExtra(
 }
 """
 
-FULFILLMENT_LABEL = """
-mutation FulfillmentLabel($identifier: FulfillmentIdentifierInput!, $labeledQuantity: Int!) {
-  fulfillmentMarkLabeled(identifier: $identifier, labeledQuantity: $labeledQuantity) {
+FULFILLMENT_LABEL_BOTTLES = """
+mutation FulfillmentLabelBottles($identifier: FulfillmentIdentifierInput!, $labeledQuantity: Int!) {
+  fulfillmentLabelBottles(identifier: $identifier, labeledQuantity: $labeledQuantity) {
     feedback { status message }
     fulfillment { id fulfillmentNumber status pumpedQuantity labeledQuantity }
   }
@@ -553,20 +579,20 @@ def test_full_order_to_label_workflow_and_premix_fifo(gql, seed_catalog):
   })["pumpExtraEliquidFromBatch"]
   assert pump_extra2["feedback"]["status"] == "FAILED"
   
-  labeled = gql(FULFILLMENT_LABEL, {
+  labeled = gql(FULFILLMENT_LABEL_BOTTLES, {
   "identifier": {"fulfillmentNumber": f1["fulfillmentNumber"]},
   "labeledQuantity": 10,
-  })["fulfillmentMarkLabeled"]
+  })["fulfillmentLabelBottles"]
   assert labeled["feedback"]["status"] == "SUCCESS"
   assert labeled["fulfillment"]["status"] == "FULFILLED"
   
   order1 = gql(ORDER_QUERY, {"identifier": {"id": order1["id"]}})["order"]
   assert order1["fulfillmentStatus"] == "FULFILLED"
   
-  labeled2 = gql(FULFILLMENT_LABEL, {
+  labeled2 = gql(FULFILLMENT_LABEL_BOTTLES, {
   "identifier": {"fulfillmentNumber": extra_f1["fulfillmentNumber"]},
   "labeledQuantity": 1,
-  })["fulfillmentMarkLabeled"]
+  })["fulfillmentLabelBottles"]
   assert labeled2["feedback"]["status"] == "SUCCESS"
   assert labeled2["fulfillment"]["status"] == "FULFILLED"
   
@@ -627,7 +653,7 @@ def test_order_cancel_frees_unpumped_premix_and_blocks_pumped_or_labeled_orders(
     "endingMl": 960.0,
     "bottlesPumped": 2,
   })
-  gql(FULFILLMENT_LABEL, {
+  gql(FULFILLMENT_LABEL_BOTTLES, {
     "identifier": {"fulfillmentNumber": f1["fulfillmentNumber"]},
     "labeledQuantity": 2,
   })
@@ -698,10 +724,10 @@ def test_full_custom_order_to_label_workflow(gql, seed_catalog):
   assert pump_done["pumpLog"]["expectedUsedMl"] == 240.0
   assert pump_done["pumpLog"]["actualUsedMl"] == 250.0
   assert pump_done["pumpLog"]["batch"]["isDepleted"] == True
-  labeled = gql(FULFILLMENT_LABEL, {
+  labeled = gql(FULFILLMENT_LABEL_BOTTLES, {
   "identifier": {"fulfillmentNumber": f1["fulfillmentNumber"]},
   "labeledQuantity": 2,
-  })["fulfillmentMarkLabeled"]
+  })["fulfillmentLabelBottles"]
   assert labeled["feedback"]["status"] == "SUCCESS"
   assert labeled["fulfillment"]["status"] == "FULFILLED"
   
@@ -797,17 +823,17 @@ def test_order_adjust_quantity_with_premix_fifo(gql, seed_catalog):
   
   # 6. Label both F1 and F2
   f1 = batch_fulfillments[0]
-  labeled1 = gql(FULFILLMENT_LABEL, {
+  labeled1 = gql(FULFILLMENT_LABEL_BOTTLES, {
   "identifier": {"fulfillmentNumber": f1["fulfillmentNumber"]},
   "labeledQuantity": 10,
-  })["fulfillmentMarkLabeled"]
+  })["fulfillmentLabelBottles"]
   assert labeled1["feedback"]["status"] == "SUCCESS"
   assert labeled1["fulfillment"]["status"] == "FULFILLED"
   
-  labeled2 = gql(FULFILLMENT_LABEL, {
+  labeled2 = gql(FULFILLMENT_LABEL_BOTTLES, {
   "identifier": {"fulfillmentNumber": f2["fulfillmentNumber"]},
   "labeledQuantity": 5,
-  })["fulfillmentMarkLabeled"]
+  })["fulfillmentLabelBottles"]
   assert labeled2["feedback"]["status"] == "SUCCESS"
   assert labeled2["fulfillment"]["status"] == "FULFILLED"
   
@@ -878,10 +904,10 @@ def test_order_reopen_then_adjust_quantity(gql, seed_catalog):
   assert pump_done1["pumpLog"]["expectedUsedMl"] == 1200.0
   assert pump_done1["pumpLog"]["actualUsedMl"] == 1200.0
   
-  labeled1 = gql(FULFILLMENT_LABEL, {
+  labeled1 = gql(FULFILLMENT_LABEL_BOTTLES, {
   "identifier": {"fulfillmentNumber": f1["fulfillmentNumber"]},
   "labeledQuantity": 10,
-  })["fulfillmentMarkLabeled"]
+  })["fulfillmentLabelBottles"]
   assert labeled1["feedback"]["status"] == "SUCCESS"
   assert labeled1["fulfillment"]["status"] == "FULFILLED"
   
@@ -932,13 +958,193 @@ def test_order_reopen_then_adjust_quantity(gql, seed_catalog):
   assert pump_done2["pumpLog"]["expectedUsedMl"] == 600.0
   assert pump_done2["pumpLog"]["actualUsedMl"] == 600.0
   
-  labeled2 = gql(FULFILLMENT_LABEL, {
+  labeled2 = gql(FULFILLMENT_LABEL_BOTTLES, {
   "identifier": {"fulfillmentNumber": f2["fulfillmentNumber"]},
   "labeledQuantity": 5,
-  })["fulfillmentMarkLabeled"]
+  })["fulfillmentLabelBottles"]
   assert labeled2["feedback"]["status"] == "SUCCESS"
   assert labeled2["fulfillment"]["status"] == "FULFILLED"
   
   order = gql(ORDER_QUERY, {"identifier": {"id": order["id"]}})["order"]
   assert order["fulfillmentStatus"] == "FULFILLED"
   assert order["isClosed"] == True
+  
+def test_batch_depletes_before_reaching_fulfillment_quantity_auto_splits_with_pump_extra(gql, seed_catalog):
+  """
+  1. Order 1 (10 x 120mL = 1200mL) arrives with 0 premix stock -> NEEDS_MIXING.
+  2. Mixer creates Batch 1, sets 1200mL volume, marks MIXED.
+  3. Operator pumps only 6 of 10 bottles and jug runs dry (endingMl = 0.0 -> batch depleted).
+  4. `pumpRunComplete` automatically caps F1 at 6 bottles (PUMPED) and spawns F2 for the 4-bottle shortfall (NEEDS_MIXING).
+  5. Operator labels F1 (6 bottles -> FULFILLED), mixes Batch 2 for F2 (4 bottles = 480mL), and pumps 3 bottles
+     leaving 40mL in the jug (`endingMl = 40.0`, > 0 but < 120mL for 1 full bottle) without marking depleted yet ->
+     Batch 2 is NOT depleted (`isDepleted == False`), and F2 quantity adjusts to pumped quantity and updates to `PUMPED`.
+     System re-allocates demand automatically and will create F3 `NEEDS_MIXING`.
+  6. Operator labels F2. Mixes Batch 3 then pumps and labels F3. Order closes.
+  7. Pump extra 30mL eliquid with same flavor and nic level from Batch 2 with the 40mL remaining.
+  """
+  # 1. Create Order 1 (10 x 120mL = 1200mL)
+  res1 = gql(ORDER_CREATE, {
+    "input": {
+      "eliquidIdentifier": {"sku": "BRI-120-3MG-CLR"},
+      "orderQuantity": 10,
+    }
+  })["orderCreate"]
+  assert res1["feedback"]["status"] == "SUCCESS"
+  order1 = res1["order"]
+  f1 = order1["batchFulfillments"][0]
+  assert f1["quantity"] == 10
+  assert f1["status"] == "NEEDS_MIXING"
+
+  # 2. Create Batch 1 for F1 (1200mL) and mark MIXED
+  b1_id = gql(BATCH_CREATE, {
+    "fulfillmentIdentifiers": [{"fulfillmentNumber": f1["fulfillmentNumber"]}],
+  })["batchCreate"]["batch"]["id"]
+  gql(BATCH_SET_VOLUME, {"identifier": {"id": b1_id}, "batchVolumeMl": 1200.0})
+  b1 = gql(BATCH_MARK_MIXED, {"id": b1_id})["batchMarkMixed"]["batch"]
+  assert b1["isMixed"] is True
+  assert b1["physicalRemainingMl"] == 1200.0
+
+  # 3. Pump 6 of 10 bottles, jug runs dry (endingMl = 0.0 -> batch depleted -> auto-splits F1 & F2)
+  pump_start1 = gql(PUMP_START, {
+    "fulfillmentIdentifier": {"fulfillmentNumber": f1["fulfillmentNumber"]},
+    "batchIdentifier": {"batchNumber": b1["batchNumber"]},
+  })["pumpRunStart"]
+  assert pump_start1["feedback"]["status"] == "SUCCESS"
+
+  pump_done1 = gql(PUMP_COMPLETE, {
+    "pumpLogIdentifier": {"id": pump_start1["pumpLog"]["id"]},
+    "endingMl": 0.0,
+    "bottlesPumped": 6,
+  })["pumpRunComplete"]
+  assert pump_done1["feedback"]["status"] == "SUCCESS"
+  assert pump_done1["pumpLog"]["expectedUsedMl"] == 720.0
+  assert pump_done1["pumpLog"]["actualUsedMl"] == 1200.0
+  assert pump_done1["pumpLog"]["batch"]["isDepleted"] is True
+
+  # 4. Verify automatic split: F1 capped at 6 (PUMPED), F2 created for 4-bottle shortfall (NEEDS_MIXING)
+  order1 = gql(ORDER_QUERY, {"identifier": {"id": order1["id"]}})["order"]
+  assert order1["fulfillmentStatus"] == "IN_PROGRESS"
+  assert order1["isClosed"] is False
+
+  splits = sorted(order1["batchFulfillments"], key=lambda s: s["fulfillmentNumber"])
+  assert len(splits) == 2
+
+  assert splits[0]["fulfillmentNumber"] == f"{order1['orderNumber']}-F1"
+  assert splits[0]["quantity"] == 6
+  assert splits[0]["pumpedQuantity"] == 6
+  assert splits[0]["status"] == "PUMPED"
+  assert splits[0]["batch"]["batchNumber"] == b1["batchNumber"]
+
+  assert splits[1]["fulfillmentNumber"] == f"{order1['orderNumber']}-F2"
+  assert splits[1]["quantity"] == 4
+  assert splits[1]["pumpedQuantity"] == 0
+  assert splits[1]["status"] == "NEEDS_MIXING"
+  assert splits[1]["batch"] is None
+
+  # 5. Label F1 (6 bottles -> FULFILLED) while F2 is still pending
+  labeled1 = gql(FULFILLMENT_LABEL_BOTTLES, {
+    "identifier": {"fulfillmentNumber": splits[0]["fulfillmentNumber"]},
+    "labeledQuantity": 6,
+  })["fulfillmentLabelBottles"]
+  assert labeled1["feedback"]["status"] == "SUCCESS"
+  assert labeled1["fulfillment"]["status"] == "FULFILLED"
+
+  # 6. Mix Batch 2 for F2 (4 bottles = 480mL), pump 3 bottles leaving 40mL (> 0, but < 120mL for a full bottle)
+  b2_res = gql(BATCH_CREATE, {
+    "fulfillmentIdentifiers": [{"fulfillmentNumber": splits[1]["fulfillmentNumber"]}],
+  })["batchCreate"]
+  assert b2_res["feedback"]["status"] == "SUCCESS"
+  b2_id = b2_res["batch"]["id"]
+
+  gql(BATCH_SET_VOLUME, {"identifier": {"id": b2_id}, "batchVolumeMl": 480.0})
+  b2 = gql(BATCH_MARK_MIXED, {"id": b2_id})["batchMarkMixed"]["batch"]
+
+  pump_start2 = gql(PUMP_START, {
+    "fulfillmentIdentifier": {"fulfillmentNumber": splits[1]["fulfillmentNumber"]},
+    "batchIdentifier": {"batchNumber": b2["batchNumber"]},
+  })["pumpRunStart"]
+  assert pump_start2["feedback"]["status"] == "SUCCESS"
+
+  pump_done2 = gql(PUMP_COMPLETE, {
+    "pumpLogIdentifier": {"id": pump_start2["pumpLog"]["id"]},
+    "endingMl": 40.0,
+    "bottlesPumped": 3,
+    "markBatchDepleted": False,
+  })["pumpRunComplete"]
+  assert pump_done2["feedback"]["status"] == "SUCCESS"
+  assert pump_done2["pumpLog"]["expectedUsedMl"] == 360.0
+  assert pump_done2["pumpLog"]["actualUsedMl"] == 440.0
+  # Since endingMl > 0 and markBatchDepleted=False, Batch 2 is NOT depleted yet but cannot fulfill F2
+  # F2 quantity will adjust to pumped quantity -> PUMPED
+  assert pump_done2["pumpLog"]["batch"]["isDepleted"] is False
+
+  order1 = gql(ORDER_QUERY, {"identifier": {"id": order1["id"]}})["order"]
+  f2_mid = sorted(order1["batchFulfillments"], key=lambda s: s["fulfillmentNumber"])[1]
+  assert f2_mid["status"] == "PUMPED"
+  assert f2_mid["quantity"] == 3
+  assert f2_mid["pumpedQuantity"] == 3
+  assert f2_mid["batch"]["physicalRemainingMl"] == 40.0
+  
+  splits3 = sorted(order1["batchFulfillments"], key=lambda s: s["fulfillmentNumber"])
+  assert len(splits3) == 3
+  assert splits3[0]["fulfillmentNumber"] == f"{order1['orderNumber']}-F1"
+  assert splits3[0]["quantity"] == 6
+  assert splits3[0]["status"] == "FULFILLED"
+  
+  assert splits3[1]["fulfillmentNumber"] == f"{order1['orderNumber']}-F2"
+  assert splits3[1]["quantity"] == 3
+  assert splits3[1]["status"] == "PUMPED"
+
+  assert splits3[2]["fulfillmentNumber"] == f"{order1['orderNumber']}-F3"
+  assert splits3[2]["quantity"] == 1
+  assert splits3[2]["status"] == "NEEDS_MIXING"
+
+  # 7. Label F2 (3 bottles -> FULFILLED), then mix/pump/label Batch 3 for F3 (1 bottle = 120mL) -> Order closes
+  labeled2 = gql(FULFILLMENT_LABEL_BOTTLES, {
+    "identifier": {"fulfillmentNumber": splits3[1]["fulfillmentNumber"]},
+    "labeledQuantity": 3,
+  })["fulfillmentLabelBottles"]
+  assert labeled2["feedback"]["status"] == "SUCCESS"
+  assert labeled2["fulfillment"]["status"] == "FULFILLED"
+
+  b3_id = gql(BATCH_CREATE, {
+    "fulfillmentIdentifiers": [{"fulfillmentNumber": splits3[2]["fulfillmentNumber"]}],
+  })["batchCreate"]["batch"]["id"]
+  gql(BATCH_SET_VOLUME, {"identifier": {"id": b3_id}, "batchVolumeMl": 120.0})
+  b3 = gql(BATCH_MARK_MIXED, {"id": b3_id})["batchMarkMixed"]["batch"]
+
+  pump_start3 = gql(PUMP_START, {
+    "fulfillmentIdentifier": {"fulfillmentNumber": splits3[2]["fulfillmentNumber"]},
+    "batchIdentifier": {"batchNumber": b3["batchNumber"]},
+  })["pumpRunStart"]
+  gql(PUMP_COMPLETE, {
+    "pumpLogIdentifier": {"id": pump_start3["pumpLog"]["id"]},
+    "endingMl": 0.0,
+    "bottlesPumped": 1,
+  })
+  labeled3 = gql(FULFILLMENT_LABEL_BOTTLES, {
+    "identifier": {"fulfillmentNumber": splits3[2]["fulfillmentNumber"]},
+    "labeledQuantity": 1,
+  })["fulfillmentLabelBottles"]
+  assert labeled3["feedback"]["status"] == "SUCCESS"
+  assert labeled3["fulfillment"]["status"] == "FULFILLED"
+
+  final_order = gql(ORDER_QUERY, {"identifier": {"id": order1["id"]}})["order"]
+  assert final_order["fulfillmentStatus"] == "FULFILLED"
+  assert final_order["isClosed"] is True
+
+  # 7. Zero out / deplete Batch 2
+  pump_extra = gql(PUMP_EXTRA, {
+    "batchIdentifier": {"id": b2_id},
+    "eliquidIdentifier": {"sku": "BRI-30-3MG-CLR"},
+    "bottlesPumped": 1,
+    "endingMl": 0.0,
+  })["pumpExtraEliquidFromBatch"]
+  assert pump_extra["feedback"]["status"] == "SUCCESS"
+  assert pump_extra["pumpLog"]["expectedUsedMl"] == 30.0
+  assert pump_extra["pumpLog"]["actualUsedMl"] == 40.0
+  assert pump_extra["pumpLog"]["batch"]["isDepleted"] == True
+  extra_f1 = pump_extra["pumpLog"]["fulfillment"]
+  extra_order = extra_f1["order"]
+  assert extra_f1["status"] == "PUMPED"
+  assert extra_order["fulfillmentStatus"] == "IN_PROGRESS"  
