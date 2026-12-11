@@ -207,6 +207,8 @@ mutation OrderCreate($input: OrderCreateInput!) {
       orderedQuantity
       fulfilledQuantity
       customNicLevel
+      effectiveNicLevelLabel
+      effectiveNicLevelMg
       isClosed
       batchFulfillments {
         id
@@ -676,13 +678,16 @@ def test_full_custom_order_to_label_workflow(gql, seed_catalog):
     "input": {
       "eliquidIdentifier": {"sku": "BRI-120-CUST-CLR"},
       "orderQuantity": 2,
-      "customNicLevel": "hit35",
+      "customNicLevel": "HIT_35",
     }
   })["orderCreate"]
+  print(res1["feedback"]["message"])
   assert res1["feedback"]["status"] == "SUCCESS"
   order1 = res1["order"]
   assert order1["fulfillmentStatus"] == "PENDING"
-  assert order1["customNicLevel"] == "hit35"
+  assert order1["customNicLevel"] == "HIT_35"
+  assert order1["effectiveNicLevelMg"] == Decimal("20")
+  assert order1["effectiveNicLevelLabel"] == "HIT_35"
   assert len(order1["batchFulfillments"]) == 1
   f1 = order1["batchFulfillments"][0]
   assert f1["status"] == "NEEDS_MIXING"
@@ -710,7 +715,6 @@ def test_full_custom_order_to_label_workflow(gql, seed_catalog):
     "fulfillmentIdentifier": {"fulfillmentNumber": f1["fulfillmentNumber"]},
     "batchIdentifier": {"batchNumber": mixed["batchNumber"]},
   })["pumpRunStart"]
-  print(pump_start)
   assert pump_start["feedback"]["status"] == "SUCCESS"
   assert pump_start["pumpLog"]["startingMl"] == 250.0
 
