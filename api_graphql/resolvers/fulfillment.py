@@ -397,7 +397,7 @@ def release_demand_from_fulfillments(
     )
 
 
-def mark_fulfillment_labeled(
+def label_pumped_bottles(
   db: Session,
   identifier: FulfillmentIdentifierInput,
   labeled_quantity: int,

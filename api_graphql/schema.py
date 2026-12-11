@@ -52,7 +52,7 @@ from api_graphql.resolvers.formula import (
 )
 from api_graphql.resolvers.fulfillment import (
   get_fulfillments,
-  mark_fulfillment_labeled,
+  label_pumped_bottles,
 )
 # from api_graphql.resolvers.location import (
 #   get_all_locations,
@@ -816,11 +816,11 @@ class Mutation:
 
   # --- FULFILLMENT MUTATIONS (Labeling) ---
   @strawberry.mutation
-  def fulfillment_mark_labeled(
+  def fulfillment_label_bottles(
     self, info: strawberry.Info, identifier: FulfillmentIdentifierInput, labeled_quantity: int,
   ) -> FulfillmentUpdatePayload:
     db = info.context["db"]
-    return mark_fulfillment_labeled(
+    return label_pumped_bottles(
       db=db, identifier=identifier, labeled_quantity=labeled_quantity
     )
 
