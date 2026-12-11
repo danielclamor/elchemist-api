@@ -780,7 +780,7 @@ def close_order(
       ),
     )
 
-  if order.status != OrderFulfillmentStatus.FULFILLED and not order.is_canceled:
+  if order.fulfillment_status != OrderFulfillmentStatus.FULFILLED and not order.is_canceled:
     return OrderUpdatePayload(
       order=None,
       feedback=Feedback(
@@ -902,7 +902,7 @@ def reallocate_order_demand(
       ),
     )
 
-  if order.is_canceled or order.is_closed or order.status == OrderFulfillmentStatus.FULFILLED:
+  if order.is_canceled or order.is_closed or order.fulfillment_status == OrderFulfillmentStatus.FULFILLED:
     return OrderUpdatePayload(
       order=None,
       feedback=Feedback(
