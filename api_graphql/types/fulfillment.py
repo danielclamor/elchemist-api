@@ -74,7 +74,7 @@ class FulfillmentType(relay.Node):
     return self._model.remaining_to_label
   
   @strawberry.field
-  def volume_ml(self) -> int:
+  def volume_ml(self) -> float:
     return self._model.volume_ml
   
   @strawberry.field

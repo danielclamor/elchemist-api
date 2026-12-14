@@ -62,11 +62,11 @@ nic_type_enum = Enum(NicType, name="nictype")
 
 
 class BottleSize(enum.Enum):
-  ML_30  = ("30ml", 30)
-  ML_60  = ("60ml", 60)
-  ML_120 = ("120ml", 120)
+  ML_30  = (Decimal("30"), "30ml")
+  ML_60  = (Decimal("60"), "60ml")
+  ML_120 = (Decimal("120"), "120ml")
   
-  def __new__(cls, label: str, ml: int):
+  def __new__(cls, ml: Decimal, label: str, ):
     obj = object.__new__(cls)
     obj._value_ = label
     obj.ml = ml
@@ -754,8 +754,8 @@ class Order(Base):
     return self.eliquid.nic_level.mg if self.eliquid.nic_level.mg is not None else None
 
   @property
-  def order_volume_ml(self) -> int:
-    return int(self.eliquid.bottle_size.ml * self.ordered_quantity)
+  def order_volume_ml(self) -> Decimal:
+    return Decimal(self.eliquid.bottle_size.ml * self.ordered_quantity)
 
   # --- PRODUCTION PROGRESS HELPERS ---
   @property
@@ -903,8 +903,8 @@ class Fulfillment(Base):
     return max(self.pumped_quantity - self.labeled_quantity, 0)
 
   @property
-  def volume_ml(self) -> int:
-    return int(self.order.eliquid.bottle_size.ml * self.quantity)
+  def volume_ml(self) -> Decimal:
+    return Decimal(self.order.eliquid.bottle_size.ml * self.quantity)
 
   @property
   def batch_number(self) -> str | None:
@@ -1003,9 +1003,9 @@ class Batch(Base):
 
   # --- COMPUTED INVENTORY & VOLUME HELPERS ---
   @property
-  def total_orders_volume_ml(self) -> int:
+  def total_orders_volume_ml(self) -> Decimal:
     """Total mL required by all active order fulfillments currently assigned to this batch."""
-    return int(
+    return Decimal(
       sum(
         f.quantity * f.order.eliquid.bottle_size.ml
         for f in self.order_fulfillments

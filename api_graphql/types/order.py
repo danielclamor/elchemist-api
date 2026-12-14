@@ -92,7 +92,7 @@ class OrderType(relay.Node):
     return self._model.effective_nic_level_mg
   
   @strawberry.field
-  def order_volume_ml(self) -> int:
+  def order_volume_ml(self) -> float:
     return self._model.order_volume_ml
   
   # --- PRODUCTION PROGRESS HELPERS ---
