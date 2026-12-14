@@ -149,7 +149,8 @@ class Eliquid(Base):
 
   id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)
   sku: Mapped[str] = mapped_column(String(100), unique=True, index=True)
-  description: Mapped[str] = mapped_column(String(255))
+  name: Mapped[str] = mapped_column(String(100))
+  full_description: Mapped[str] = mapped_column(String(255))
   flavor_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("flavors.id"), index=True)
   bottle_size: Mapped[BottleSize] = mapped_column(bottle_size_enum)
   nic_level: Mapped[NicLevel] = mapped_column(nic_level_enum)
@@ -184,7 +185,7 @@ class Eliquid(Base):
     return self.nic_level == NicLevel.CUSTOM
 
   def __repr__(self) -> str:
-    return f"<Eliquid {self.description!r}>"
+    return f"<Eliquid {self.full_description!r}>"
 
 
 class FlavoringOption(Base):
@@ -463,7 +464,7 @@ class ProductionOrder(Base):
     return int(self.eliquid.bottle_size.ml * self.ordered_quantity)
   
   def __repr__(self) -> str:
-    return f"<ProductionOrder {self.order_number!r} eliquid={self.eliquid.description!r} quantity={self.ordered_quantity} status={self.status.value}>"
+    return f"<ProductionOrder {self.order_number!r} eliquid={self.eliquid.full_description!r} quantity={self.ordered_quantity} status={self.status.value}>"
   
 
 class ProductionOrderActivityType(enum.Enum):
@@ -782,7 +783,7 @@ class Order(Base):
   def __repr__(self) -> str:
     return (
       f"<Order {self.order_number!r} "
-      f"eliquid={self.eliquid.description!r} "
+      f"eliquid={self.eliquid.full_description!r} "
       f"quantity={self.ordered_quantity} "
       f"fulfillment_status={self.fulfillment_status.value}>"
     )

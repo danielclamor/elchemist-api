@@ -31,7 +31,8 @@ if TYPE_CHECKING:
 class EliquidType(relay.Node):
   id: relay.NodeID[str]
   sku: str
-  description: str
+  name: str
+  full_description: str
   brand: str
   chill_type: ChillTypeEnum
   nic_type: NicTypeEnum
@@ -48,7 +49,8 @@ class EliquidType(relay.Node):
     return cls(
       id=e.id,
       sku=e.sku,
-      description=e.description,
+      name=e.name,
+      full_description=e.full_description,
       brand=e.brand,
       chill_type=ChillTypeEnum[e.chill_type.name],
       nic_type=NicTypeEnum[e.nic_type.name],

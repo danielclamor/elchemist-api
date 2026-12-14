@@ -491,7 +491,7 @@ def create_production_order(db: Session, eliquid_identifier: "EliquidIdentifierI
     production_order=ProductionOrderType.from_model(po),
     feedback=Feedback(
       status=FeedbackStatusEnum.SUCCESS,
-      message=f"ProductionOrder {po_number} for {eliquid.description} created"
+      message=f"ProductionOrder {po_number} for {eliquid.full_description} created"
     )
   )
 

@@ -127,7 +127,7 @@ def delete_eliquid(db: Session, identifier: "EliquidIdentifierInput") -> Eliquid
     )
   
   sku = eliquid.sku
-  description = eliquid.description
+  description = eliquid.full_description
   
   db.delete(eliquid)
   db.commit()
@@ -169,7 +169,7 @@ def set_eliquid_formula(db: Session, identifier: "EliquidIdentifierInput", formu
       eliquid=EliquidType.from_model(eliquid),
       feedback=Feedback(
         status=FeedbackStatusEnum.FAILED,
-        message=f"Formula {formula.slug} belongs to a different flavor than Eliquid {eliquid.description}."
+        message=f"Formula {formula.slug} belongs to a different flavor than Eliquid {eliquid.full_description}."
       )
     )
   
@@ -178,7 +178,7 @@ def set_eliquid_formula(db: Session, identifier: "EliquidIdentifierInput", formu
       eliquid=EliquidType.from_model(eliquid),
       feedback=Feedback(
         status=FeedbackStatusEnum.CANCELLED,
-        message=f"Eliquid {eliquid.description} already connected to Formula {formula.slug}."
+        message=f"Eliquid {eliquid.full_description} already connected to Formula {formula.slug}."
       )
     )
     
@@ -212,7 +212,7 @@ def unset_eliquid_formula(db: Session, identifier: "EliquidIdentifierInput") -> 
       eliquid=EliquidType.from_model(eliquid),
       feedback=Feedback(
         status=FeedbackStatusEnum.CANCELLED,
-        message=f"Eliquid {eliquid.description} is not connected to any Formula."
+        message=f"Eliquid {eliquid.full_description} is not connected to any Formula."
       )
     )
   

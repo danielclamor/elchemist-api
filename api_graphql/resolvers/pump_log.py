@@ -650,6 +650,6 @@ def pump_extra_eliquid_from_batch(
     pump_log=PumpLogType.from_model(created_log),
     feedback=Feedback(
       status=FeedbackStatusEnum.SUCCESS,
-      message=f"Created overrun Order #{overrun_order.order_number} ({bottles_pumped}x {eliquid.description}).",
+      message=f"Created overrun Order #{overrun_order.order_number} ({bottles_pumped}x {eliquid.full_description}).",
     ),
   )
