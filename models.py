@@ -745,7 +745,7 @@ class Order(Base):
   def effective_nic_level_label(self) -> str | None:
     if self.eliquid.nic_level == NicLevel.CUSTOM:
       return self.custom_nic_level
-    return self.eliquid.nic_level.label if self.eliquid.nic_level.label is not None else None
+    return self.eliquid.nic_level._value_ if self.eliquid.nic_level._value_ is not None else None
   
   @property
   def effective_nic_level_mg(self) -> Decimal | None:
