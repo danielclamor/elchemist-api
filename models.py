@@ -740,6 +740,10 @@ class Order(Base):
   @property
   def is_closed(self) -> bool:
     return self.closed_at is not None
+  
+  @property
+  def is_custom(self) -> bool:
+    return self.custom_nic_level is not None
 
   # --- NICOTINE & VOLUME HELPERS ---
   @property

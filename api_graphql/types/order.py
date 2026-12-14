@@ -65,6 +65,10 @@ class OrderType(relay.Node):
   @strawberry.field
   def is_closed(self) -> bool:
     return self._model.is_closed
+  
+  @strawberry.field
+  def is_custom(self) -> bool:
+    return self._model.is_custom
     
   # --- RELATIONSHIPS ---
   @strawberry.field
