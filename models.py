@@ -117,6 +117,15 @@ def parse_custom_nic_to_physical_mg(custom_nic: str) -> Decimal:
     )
   return ALLOWED_CUSTOM_NIC_MG[normalized][0]
 
+def parse_custom_nic_to_label(custom_nic: str) -> Decimal:
+  normalized = custom_nic.strip()
+  if normalized not in ALLOWED_CUSTOM_NIC_MG:
+    raise ValueError(
+      f"Invalid custom nicotine level '{custom_nic}'. "
+      "Must be MG_0-MG_20 (in 0.5mg increments as 0_5), 'HIT_35', or 'HIT_50'."
+    )
+  return ALLOWED_CUSTOM_NIC_MG[normalized][1]
+
 
 class Flavor(Base):
   __tablename__ = "flavors"
@@ -749,7 +758,7 @@ class Order(Base):
   @property
   def effective_nic_level_label(self) -> str | None:
     if self.eliquid.nic_level == NicLevel.CUSTOM:
-      return self.custom_nic_level
+      return parse_custom_nic_to_label(self.custom_nic_level) if self.custom_nic_level is not None else None
     return self.eliquid.nic_level._value_ if self.eliquid.nic_level._value_ is not None else None
   
   @property
