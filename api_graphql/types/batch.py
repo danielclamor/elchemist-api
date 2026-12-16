@@ -21,7 +21,7 @@ if TYPE_CHECKING:
 class BatchType(relay.Node):
   id: relay.NodeID[str]
   batch_number: str | None
-  formula_name_snapshot: str | None
+  formula_name_snapshot: str
   target_nic_str: float | None
   batch_volume_ml: float | None
   batch_weight_g: float | None
