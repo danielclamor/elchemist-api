@@ -1058,9 +1058,7 @@ class Batch(Base):
   # --- CUSTOM MIX HELPER ---
   @property
   def is_custom_mix(self) -> bool:
-    if any(f.order.eliquid.is_custom_nic for f in self.order_fulfillments):
-      return True
-    if (
+    if self.mix_overrides is not None or (
       self.formula is not None
       and self.target_nic_str is not None
       and self.target_nic_str != self.formula.target_nic_str
