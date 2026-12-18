@@ -1042,7 +1042,7 @@ def assign_fulfillments_to_batch(
     expected_nic = f.order.resolve_target_nic_str(selected_formula=batch.formula)
     if expected_nic is None or (
       batch.target_nic_str is not None
-      and round(float(batch.target_nic_str), 6) != round(expected_nic, 6)
+      and round(float(batch.target_nic_str), 6) != round(float(expected_nic), 6)
     ):
       return BatchUpdatePayload(
         batch=None,
