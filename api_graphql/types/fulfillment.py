@@ -63,7 +63,11 @@ class FulfillmentType(relay.Node):
   # --- COMPUTED HELPERS ---
   @strawberry.field
   def active_pump_log(self) -> Annotated["PumpLogType", strawberry.lazy("api_graphql.types.pump_log")] | None:
-    return self._model.active_pump_log
+    pump_log_model = self._model.active_pump_log
+    if pump_log_model is None:
+      return None
+    from api_graphql.types.pump_log import PumpLogType
+    return PumpLogType.from_model(self._model.active_pump_log)
   
   @strawberry.field
   def remaining_to_pump(self) -> int:
