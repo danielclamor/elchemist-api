@@ -330,7 +330,7 @@ def create_batch(
     for f in fetched_fulfillments:
       f.batch_id = batch.id
       f.batch = batch
-      batch_volume_ml += f.volume_ml
+      batch_volume_ml += float(f.volume_ml)
       sync_fulfillment_and_order_status(db=db, fulfillment=f)
     
     if batch_volume_ml > 0:
