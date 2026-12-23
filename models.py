@@ -977,7 +977,7 @@ class Batch(Base):
     ForeignKey("formulas.id", ondelete="SET NULL"), index=True
   )
   formula_name_snapshot: Mapped[str] = mapped_column(String(255))
-  # Target nicotine ratio (e.g., 0.003000 for 3mg, or 0.001500 for 1.5mg custom order)
+
   target_nic_str: Mapped[Decimal | None] = mapped_column(Numeric(7, 6))
 
   mix_overrides: Mapped[dict | None] = mapped_column(JSONB, nullable=True)
