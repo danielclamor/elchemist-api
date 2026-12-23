@@ -111,7 +111,8 @@ def seed_catalog(db_session):
 
   eliquid_30ml_3mg = Eliquid(
     sku="BRI-30-3MG-CLR",
-    description="Blue Razz Ice 30mL 3mg Clear",
+    name="Blue Razz Ice",
+    full_description="Blue Razz Ice 30mL 3mg Clear",
     flavor_id=flavor.id,
     bottle_size=BottleSize.ML_30,
     nic_level=NicLevel.MG_3,
@@ -120,7 +121,8 @@ def seed_catalog(db_session):
   )
   eliquid_60ml_3mg = Eliquid(
     sku="BRI-60-3MG-CLR",
-    description="Blue Razz Ice 60mL 3mg Clear",
+    name="Blue Razz Ice",
+    full_description="Blue Razz Ice 60mL 3mg Clear",
     flavor_id=flavor.id,
     bottle_size=BottleSize.ML_60,
     nic_level=NicLevel.MG_3,
@@ -129,7 +131,8 @@ def seed_catalog(db_session):
   )
   eliquid_60ml_6mg = Eliquid(
     sku="BRI-60-6MG-CLR",
-    description="Blue Razz Ice 60mL 6mg Clear",
+    name="Blue Razz Ice",
+    full_description="Blue Razz Ice 60mL 6mg Clear",
     flavor_id=flavor.id,
     bottle_size=BottleSize.ML_60,
     nic_level=NicLevel.MG_6,
@@ -138,7 +141,8 @@ def seed_catalog(db_session):
   )
   eliquid_120ml_3mg = Eliquid(
     sku="BRI-120-3MG-CLR",
-    description="Blue Razz Ice 120mL 3mg Clear",
+    name="Blue Razz Ice",
+    full_description="Blue Razz Ice 120mL 3mg Clear",
     flavor_id=flavor.id,
     bottle_size=BottleSize.ML_120,
     nic_level=NicLevel.MG_3,
@@ -147,7 +151,8 @@ def seed_catalog(db_session):
   )
   eliquid_120ml_custom = Eliquid(
     sku="BRI-120-CUST-CLR",
-    description="Blue Razz Ice 120mL Custom Clear",
+    name="Blue Razz Ice",
+    full_description="Blue Razz Ice 120mL Custom Clear",
     flavor_id=flavor.id,
     bottle_size=BottleSize.ML_120,
     nic_level=NicLevel.CUSTOM,
@@ -687,7 +692,7 @@ def test_full_custom_order_to_label_workflow(gql, seed_catalog):
   assert order1["fulfillmentStatus"] == "PENDING"
   assert order1["customNicLevel"] == "HIT_35"
   assert order1["effectiveNicLevelMg"] == Decimal("20")
-  assert order1["effectiveNicLevelLabel"] == "HIT_35"
+  assert order1["effectiveNicLevelLabel"] == "hit35"
   assert len(order1["batchFulfillments"]) == 1
   f1 = order1["batchFulfillments"][0]
   assert f1["status"] == "NEEDS_MIXING"
