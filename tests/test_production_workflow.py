@@ -212,8 +212,7 @@ mutation OrderCreate($input: OrderCreateInput!) {
       orderedQuantity
       fulfilledQuantity
       customNicLevel
-      effectiveNicLevelLabel
-      effectiveNicLevelMg
+      effectiveNicLevel
       isClosed
       batchFulfillments {
         id
@@ -305,6 +304,7 @@ mutation BatchCreate(
       batchNumber
       isMixed
       isCustomMix
+      nicLevel
       targetNicStr
       physicalRemainingMl
       batchVolumeMl
@@ -373,7 +373,7 @@ mutation PumpStart(
     startingMl: $startingMl
   ) {
     feedback { status message }
-    pumpLog { id startingMl endingMl bottlesPumped batch { targetNicStr } }
+    pumpLog { id startingMl endingMl bottlesPumped batch { nicLevel targetNicStr } }
   }
 }
 """
@@ -681,30 +681,59 @@ def test_full_custom_order_to_label_workflow(gql, seed_catalog):
   # 1. Create Order 1 (2 bottles = 240mL)
   res1 = gql(ORDER_CREATE, {
     "input": {
-      "eliquidIdentifier": {"sku": "BRI-120-CUST-CLR"},
+      "eliquidIdentifier": {"sku": "CUST-BRI-120-CLR"},
       "orderQuantity": 2,
-      "customNicLevel": "HIT_35",
+      "customNicLevel": "Hit35",
     }
   })["orderCreate"]
   print(res1["feedback"]["message"])
   assert res1["feedback"]["status"] == "SUCCESS"
   order1 = res1["order"]
   assert order1["fulfillmentStatus"] == "PENDING"
-  assert order1["customNicLevel"] == "HIT_35"
-  assert order1["effectiveNicLevelMg"] == Decimal("20")
-  assert order1["effectiveNicLevelLabel"] == "hit35"
+  assert order1["customNicLevel"] == "Hit35"
+  assert order1["effectiveNicLevel"] == "Hit35"
   assert len(order1["batchFulfillments"]) == 1
   f1 = order1["batchFulfillments"][0]
   assert f1["status"] == "NEEDS_MIXING"
   assert f1["quantity"] == 2
+  
+  # 1.5. Create Order 2 (1 bottles = 120mL)
+  res2 = gql(ORDER_CREATE, {
+    "input": {
+      "eliquidIdentifier": {"sku": "CUST-BRI-120-CLR"},
+      "orderQuantity": 1,
+      "customNicLevel": "20mg",
+    }
+  })["orderCreate"]
+  print(res2["feedback"]["message"])
+  assert res2["feedback"]["status"] == "SUCCESS"
+  order2 = res2["order"]
+  assert order2["fulfillmentStatus"] == "PENDING"
+  assert order2["customNicLevel"] == "20mg"
+  assert order2["effectiveNicLevel"] == "20mg"
+  assert len(order2["batchFulfillments"]) == 1
+  f2 = order2["batchFulfillments"][0]
+  assert f2["status"] == "NEEDS_MIXING"
+  assert f2["quantity"] == 1
 
-  # 2. Create batch from f1, set 250mL, mark MIXED
+  # 2. Create batch from f1 and f2 -> FAILED
+  batch_res = gql(BATCH_CREATE, {
+    "formulaIdentifier": {"slug": "blue-razz-ice-3mg"},
+    "fulfillmentIdentifiers": [
+      {"fulfillmentNumber": f1["fulfillmentNumber"]},
+      {"fulfillmentNumber": f2["fulfillmentNumber"]}
+    ],
+  })["batchCreate"]
+  assert batch_res["feedback"]["status"] == "FAILED"
+  
+  # 2.5. Create batch from f1, set 250mL, mark MIXED
   batch_res = gql(BATCH_CREATE, {
     "formulaIdentifier": {"slug": "blue-razz-ice-3mg"},
     "fulfillmentIdentifiers": [{"fulfillmentNumber": f1["fulfillmentNumber"]}],
   })["batchCreate"]
   assert batch_res["feedback"]["status"] == "SUCCESS"
   assert batch_res["batch"]["isCustomMix"] == True
+  assert batch_res["batch"]["nicLevel"] == "Hit35"
   assert batch_res["batch"]["targetNicStr"] == 0.02
   batch_id = batch_res["batch"]["id"]
 
