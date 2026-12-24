@@ -35,9 +35,9 @@ class EliquidType(relay.Node):
   full_description: str
   brand: str
   chill_type: ChillTypeEnum
-  nic_type: NicTypeEnum
+  nic_type: NicTypeEnum 
   bottle_size: BottleSizeEnum
-  nic_level: str
+  nic_level: str | None
   bottle_color: BottleColorEnum
   created_at: datetime
   updated_at: datetime
