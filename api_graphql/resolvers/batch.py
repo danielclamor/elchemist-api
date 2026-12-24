@@ -310,7 +310,7 @@ def create_batch(
           message="Cannot create Batch: selected orders have different nicotine levels.",
         ),
       )
-    resolved_nic = str(order_nics.pop())
+    resolved_nic = order_nics.pop()
     resolved_nic_level = str(resolved_nic[0])
     resolved_target_nic_str = Decimal(str(resolved_nic[1]))
   else:
