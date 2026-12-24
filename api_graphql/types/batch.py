@@ -22,6 +22,7 @@ class BatchType(relay.Node):
   id: relay.NodeID[str]
   batch_number: str | None
   formula_name_snapshot: str
+  nic_level: str
   target_nic_str: float | None
   batch_volume_ml: float | None
   batch_weight_g: float | None
@@ -39,7 +40,8 @@ class BatchType(relay.Node):
       id=b.id,
       batch_number=b.batch_number,
       formula_name_snapshot=b.formula_name_snapshot,
-      target_nic_str=float(b.target_nic_str) if b.target_nic_str is not None else None,
+      nic_level=b.nic_level,
+      target_nic_str=float(b.target_nic_str),
       batch_volume_ml=float(b.batch_volume_ml) if b.batch_volume_ml is not None else None,
       batch_weight_g=float(b.batch_weight_g) if b.batch_weight_g is not None else None,
       physical_remaining_ml=float(b.physical_remaining_ml) if b.physical_remaining_ml is not None else None,

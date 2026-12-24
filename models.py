@@ -756,6 +756,12 @@ class Order(Base):
 
   # --- NICOTINE & VOLUME HELPERS ---
   @property
+  def effective_nic_level(self) -> str:
+    if self.eliquid.nic_level == NicLevel.CUSTOM:
+      return self.custom_nic_level
+    return self.eliquid.nic_level.name
+  
+  @property
   def effective_nic_level_label(self) -> str | None:
     if self.eliquid.nic_level == NicLevel.CUSTOM:
       return parse_custom_nic_to_label(self.custom_nic_level) if self.custom_nic_level is not None else None
@@ -978,7 +984,8 @@ class Batch(Base):
   )
   formula_name_snapshot: Mapped[str] = mapped_column(String(255))
 
-  target_nic_str: Mapped[Decimal | None] = mapped_column(Numeric(7, 6))
+  nic_level: Mapped[str] = mapped_column(String(20))
+  target_nic_str: Mapped[Decimal] = mapped_column(Numeric(7, 6))
 
   mix_overrides: Mapped[dict | None] = mapped_column(JSONB, nullable=True)
   recipe_snapshot: Mapped[dict | None] = mapped_column(JSONB)
