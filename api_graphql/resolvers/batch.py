@@ -286,11 +286,15 @@ def create_batch(
         feedback=Feedback(status=FeedbackStatusEnum.FAILED, message="Formula not found."),
       )
       
-    order_nic_strs = {
-      f.order.resolve_target_nic_str(selected_formula=formula)
+    # order_nic_strs = {
+    #   f.order.resolve_target_nic_str(selected_formula=formula)
+    #   for f in fetched_fulfillments
+    # }
+    order_nics = {
+      f.order.resolve_nic(selected_formula=formula)
       for f in fetched_fulfillments
     }
-    if None in order_nic_strs:
+    if None in order_nics:
       return BatchCreatePayload(
         batch=None,
         feedback=Feedback(
@@ -298,21 +302,24 @@ def create_batch(
           message="One or more custom orders are missing a custom nicotine level.",
         ),
       )
-    if len(order_nic_strs) > 1:
+    if len(order_nics) > 1:
       return BatchCreatePayload(
         batch=None,
         feedback=Feedback(
           status=FeedbackStatusEnum.FAILED,
-          message="Cannot create Batch: selected orders have different nicotine strengths.",
+          message="Cannot create Batch: selected orders have different nicotine levels.",
         ),
       )
-    resolved_target_nic_str = Decimal(str(order_nic_strs.pop()))
+    resolved_nic = str(order_nics.pop())
+    resolved_nic_level = str(resolved_nic[0])
+    resolved_target_nic_str = Decimal(str(resolved_nic[1]))
   else:
     if formula is None:
       return BatchCreatePayload(
         batch=None,
         feedback=Feedback(status=FeedbackStatusEnum.FAILED, message="Formula or fulfillments must be provided."),
       )
+    resolved_nic_level = formula.nic_level
     resolved_target_nic_str = formula.target_nic_str
   
   try:
@@ -320,6 +327,7 @@ def create_batch(
       batch_number=None,
       formula_id=formula.id,
       formula_name_snapshot=formula.name,
+      nic_level=resolved_nic_level,
       target_nic_str=resolved_target_nic_str,
     )
     db.add(batch)
@@ -442,6 +450,7 @@ def import_existing_batch(
       batch_number=clean_batch_number,
       formula_id=formula.id,
       formula_name_snapshot=formula.name,
+      nic_level=formula.nic_level,
       target_nic_str=formula.target_nic_str,
       recipe_snapshot=convert_strawberry_input_to_dict(recipe),
       batch_volume_ml=Decimal(str(total_vol)),
