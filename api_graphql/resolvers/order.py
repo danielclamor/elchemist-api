@@ -36,7 +36,7 @@ from api_graphql.resolvers.utils import get_today
 
 from api_graphql.types.feedback import Feedback, FeedbackStatusEnum
 from models import (
-  ALLOWED_CUSTOM_NIC_MG,
+  NIC_LEVELS,
   Eliquid,
   FulfillmentStatus,
   Order, 
@@ -222,14 +222,14 @@ def create_order(
   normalized_custom_nic: str | None = None
   if has_custom_nic:
     normalized_custom_nic = str(input.custom_nic_level).strip()
-    if normalized_custom_nic not in ALLOWED_CUSTOM_NIC_MG:
+    if normalized_custom_nic not in NIC_LEVELS:
       return OrderCreatePayload(
         order=None,
         feedback=Feedback(
           status=FeedbackStatusEnum.FAILED,
           message=(
             f"Invalid custom nicotine level '{input.custom_nic_level}'. "
-            "Must be MG_0-MG_20 (in 0.5mg increments as 0_5), 'HIT_35', or 'HIT_50'."
+            "Must be 0mg-20mg (in 0.5mg increments), 'Hit35', or 'Hit50'."
           ),
         ),
       )

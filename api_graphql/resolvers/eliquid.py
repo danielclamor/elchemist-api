@@ -96,7 +96,7 @@ def create_eliquid(db: Session, input: "EliquidCreateInput") -> EliquidCreatePay
     description=input.description,
     flavor_id=flavor.id,
     bottle_size=BottleSize[input.bottle_size.name],
-    nic_level=NicLevel[input.nic_level.name],
+    nic_level=input.nic_level,
     bottle_color=BottleColor[input.bottle_color.name],
     formula_id=formula_id,
   )

@@ -351,7 +351,7 @@ def create_formula(db: Session, formula: "FormulaCreateInput") -> FormulaCreateP
   formula = Formula(
     slug=slug,
     name=formula.name,
-    nic_level=NicLevel[formula.nic_level.name],
+    nic_level=formula.nic_level,
     flavor_id=flavor.id,
     is_pre_mix=formula.is_pre_mix,
     is_old_mix=formula.is_old_mix,

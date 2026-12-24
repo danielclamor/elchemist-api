@@ -177,7 +177,7 @@ def start_pump_run(
     )
 
   # Validate compatibility (allows swapping to another valid jug of the same liquid)
-  if order.eliquid.nic_level != NicLevel.CUSTOM:
+  if not order.eliquid.is_custom_nic:
     if order.eliquid.formula_id is not None and batch.formula_id != order.eliquid.formula_id:
       return PumpLogCreatePayload(
         pump_log=None,
@@ -546,7 +546,7 @@ def pump_extra_eliquid_from_batch(
     )
 
   # Verify SKU matches batch formula (or flavor if custom)
-  if eliquid.nic_level != NicLevel.CUSTOM:
+  if not eliquid.is_custom_nic:
     if eliquid.formula_id != batch.formula_id:
       return PumpLogCreatePayload(
         pump_log=None,

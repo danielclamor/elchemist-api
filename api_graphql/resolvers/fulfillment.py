@@ -262,7 +262,7 @@ def allocate_demand_to_fulfillments(
   remaining_bottles = bottles_needed
 
   # Standard SKUs with a fixed formula check premix stock FIFO; CUSTOM SKUs always go to mixing
-  if eliquid.nic_level != NicLevel.CUSTOM and eliquid.formula_id is not None:
+  if not eliquid.is_custom_nic and eliquid.formula_id is not None:
     stmt = (
       select(Batch)
       .options(selectinload(Batch.order_fulfillments).joinedload(Fulfillment.order))

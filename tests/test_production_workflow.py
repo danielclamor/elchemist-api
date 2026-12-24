@@ -87,7 +87,7 @@ def seed_catalog(db_session):
   formula_3mg = Formula(
     slug="blue-razz-ice-3mg",
     name="Blue Razz Ice 3mg",
-    nic_level=NicLevel.MG_3,
+    nic_level="3mg",
     flavor_id=flavor.id,
     is_old_mix=False,
     target_nic_str=Decimal("0.003000"),
@@ -98,7 +98,7 @@ def seed_catalog(db_session):
   formula_6mg = Formula(
     slug="blue-razz-ice-6mg",
     name="Blue Razz Ice 6mg",
-    nic_level=NicLevel.MG_6,
+    nic_level="6mg",
     flavor_id=flavor.id,
     is_old_mix=False,
     target_nic_str=Decimal("0.006000"),
@@ -115,7 +115,7 @@ def seed_catalog(db_session):
     full_description="Blue Razz Ice 30mL 3mg Clear",
     flavor_id=flavor.id,
     bottle_size=BottleSize.ML_30,
-    nic_level=NicLevel.MG_3,
+    nic_level="3mg",
     bottle_color=BottleColor.CLEAR,
     formula_id=formula_3mg.id,
   )
@@ -125,7 +125,7 @@ def seed_catalog(db_session):
     full_description="Blue Razz Ice 60mL 3mg Clear",
     flavor_id=flavor.id,
     bottle_size=BottleSize.ML_60,
-    nic_level=NicLevel.MG_3,
+    nic_level="3mg",
     bottle_color=BottleColor.CLEAR,
     formula_id=formula_3mg.id,
   )
@@ -135,7 +135,7 @@ def seed_catalog(db_session):
     full_description="Blue Razz Ice 60mL 6mg Clear",
     flavor_id=flavor.id,
     bottle_size=BottleSize.ML_60,
-    nic_level=NicLevel.MG_6,
+    nic_level="6mg",
     bottle_color=BottleColor.CLEAR,
     formula_id=formula_6mg.id,
   )
@@ -145,17 +145,17 @@ def seed_catalog(db_session):
     full_description="Blue Razz Ice 120mL 3mg Clear",
     flavor_id=flavor.id,
     bottle_size=BottleSize.ML_120,
-    nic_level=NicLevel.MG_3,
+    nic_level="3mg",
     bottle_color=BottleColor.CLEAR,
     formula_id=formula_3mg.id,
   )
   eliquid_120ml_custom = Eliquid(
-    sku="BRI-120-CUST-CLR",
-    name="Blue Razz Ice",
-    full_description="Blue Razz Ice 120mL Custom Clear",
+    sku="CUST-BRI-120-CLR",
+    name="Custom Blue Razz Ice",
+    full_description="Custom Blue Razz Ice 120mL Clear",
     flavor_id=flavor.id,
     bottle_size=BottleSize.ML_120,
-    nic_level=NicLevel.CUSTOM,
+    nic_level=None,
     bottle_color=BottleColor.CLEAR,
     formula_id=None,
   )

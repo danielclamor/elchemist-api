@@ -100,6 +100,23 @@ class NicLevel(enum.Enum):
 nic_level_enum = Enum(NicLevel, name="niclevel")
 
 
+NIC_LEVELS: dict[str, Decimal] = {
+  **{f"{i/2:g}mg": (Decimal(i)/Decimal(2)).quantize(Decimal("0.1")) for i in range(0, 41)},
+  "Hit35" : Decimal("20.0"),
+  "Hit50" : Decimal("20.0"),
+}
+
+
+def parse_nic_level_to_physical_mg(nic_level: str) -> Decimal:
+  normalized = nic_level.strip()
+  if normalized not in NIC_LEVELS:
+    raise ValueError(
+      f"Invalid custom nicotine level '{nic_level}'. "
+      "Must be 0mg-20mg (in 0.5mg increments), 'Hit35', or 'Hit50'."
+    )
+  return NIC_LEVELS[normalized]
+
+
 # Map option value -> physical nicotine strength in mg/mL
 ALLOWED_CUSTOM_NIC_MG: dict[str, (Decimal, str)] = {
   **{f"MG_{i / 2:g}".replace(".", "_"): ((Decimal(i) / Decimal(2)).quantize(Decimal("0.1")), f"{i / 2:g}mg") for i in range(0, 41)},
@@ -162,7 +179,7 @@ class Eliquid(Base):
   full_description: Mapped[str] = mapped_column(String(255))
   flavor_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("flavors.id"), index=True)
   bottle_size: Mapped[BottleSize] = mapped_column(bottle_size_enum)
-  nic_level: Mapped[NicLevel] = mapped_column(nic_level_enum)
+  nic_level: Mapped[String] = mapped_column(String(20), nullable=True)
   bottle_color: Mapped[BottleColor] = mapped_column(bottle_color_enum)
   formula_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("formulas.id", ondelete="SET NULL"), index=True)
 
@@ -191,7 +208,7 @@ class Eliquid(Base):
   
   @property
   def is_custom_nic(self) -> bool:
-    return self.nic_level == NicLevel.CUSTOM
+    return self.nic_level == None
 
   def __repr__(self) -> str:
     return f"<Eliquid {self.full_description!r}>"
@@ -286,14 +303,11 @@ class NicBase(Base):
 
 class Formula(Base):
   __tablename__ = "formulas"
-  __table_args__ = (
-    CheckConstraint("nic_level != 'CUSTOM'", name="ck_formula_not_custom_nic"),
-  )
-
+  
   id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)
   slug: Mapped[str] = mapped_column(String(255), unique=True, index=True)
   name: Mapped[str] = mapped_column(String(255))
-  nic_level: Mapped[NicLevel] = mapped_column(nic_level_enum)
+  nic_level: Mapped[str] = mapped_column(String(20))
   flavor_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("flavors.id"), index=True)
   is_old_mix: Mapped[bool] = mapped_column(Boolean, default=False)
 
@@ -759,20 +773,8 @@ class Order(Base):
   def effective_nic_level(self) -> str:
     if self.eliquid.nic_level == NicLevel.CUSTOM:
       return self.custom_nic_level
-    return self.eliquid.nic_level.name
+    return self.eliquid.nic_level
   
-  @property
-  def effective_nic_level_label(self) -> str | None:
-    if self.eliquid.nic_level == NicLevel.CUSTOM:
-      return parse_custom_nic_to_label(self.custom_nic_level) if self.custom_nic_level is not None else None
-    return self.eliquid.nic_level._value_ if self.eliquid.nic_level._value_ is not None else None
-  
-  @property
-  def effective_nic_level_mg(self) -> Decimal | None:
-    if self.eliquid.nic_level == NicLevel.CUSTOM:
-      return parse_custom_nic_to_physical_mg(self.custom_nic_level) if self.custom_nic_level is not None else None
-    return self.eliquid.nic_level.mg if self.eliquid.nic_level.mg is not None else None
-
   @property
   def order_volume_ml(self) -> Decimal:
     return Decimal(self.eliquid.bottle_size.ml * self.ordered_quantity)
@@ -795,9 +797,10 @@ class Order(Base):
     if self.eliquid.is_custom_nic:
       if not self.custom_nic_level:
         raise ValueError("Custom order is missing custom_nic_level.")
-      physical_mg = parse_custom_nic_to_physical_mg(self.custom_nic_level)
+      physical_mg = parse_nic_level_to_physical_mg(self.custom_nic_level)
       return formula.compute_target_nic_str(physical_mg)
-    return formula.compute_target_nic_str(self.eliquid.nic_level.mg)
+    parse_nic_level_to_physical_mg(self.eliquid.nic_level)
+    return formula.compute_target_nic_str(physical_mg)
   
   def __repr__(self) -> str:
     return (

@@ -37,7 +37,7 @@ class EliquidType(relay.Node):
   chill_type: ChillTypeEnum
   nic_type: NicTypeEnum
   bottle_size: BottleSizeEnum
-  nic_level: NicLevelEnum
+  nic_level: str
   bottle_color: BottleColorEnum
   created_at: datetime
   updated_at: datetime
@@ -55,7 +55,7 @@ class EliquidType(relay.Node):
       chill_type=ChillTypeEnum[e.chill_type.name],
       nic_type=NicTypeEnum[e.nic_type.name],
       bottle_size=BottleSizeEnum[e.bottle_size.name],
-      nic_level=NicLevelEnum[e.nic_level.name],
+      nic_level=e.nic_level,
       bottle_color=BottleColorEnum[e.bottle_color.name],
       created_at=e.created_at,
       updated_at=e.updated_at,
@@ -131,7 +131,7 @@ class EliquidCreateInput:
   chill_type: ChillTypeEnum
   nic_type: NicTypeEnum
   bottle_size: BottleSizeEnum
-  nic_level: NicLevelEnum
+  nic_level: str
   bottle_color: BottleColorEnum
   formula: Optional[FormulaIdentifierInput] = strawberry.UNSET
   

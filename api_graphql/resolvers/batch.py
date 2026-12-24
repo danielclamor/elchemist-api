@@ -1020,7 +1020,7 @@ def assign_fulfillments_to_batch(
 
   for f in fetched_fulfillments:
     eliquid = f.order.eliquid
-    if eliquid.nic_level != NicLevel.CUSTOM:
+    if not eliquid.is_custom_nic:
       if eliquid.formula_id != batch.formula_id:
         return BatchUpdatePayload(
           batch=None,
