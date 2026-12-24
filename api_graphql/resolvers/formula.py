@@ -14,6 +14,7 @@ from api_graphql.resolvers.flavor import get_or_create_flavor
 from sqlalchemy.exc import IntegrityError, SQLAlchemyError
 
 from models import (
+  NIC_LEVELS,
   ChillType,
   Flavor,
   Formula,
@@ -347,11 +348,24 @@ def create_formula(db: Session, formula: "FormulaCreateInput") -> FormulaCreateP
         message=f"Failed to get/create flavor {formula.flavor_name}",
       )
     )
-
+  
+  normalized_nic_level: str | None = str(formula.nic_level).strip()
+  if normalized_nic_level not in NIC_LEVELS:
+    return FormulaCreatePayload(
+      eliquid=None,
+      feedback=Feedback(
+        status=FeedbackStatusEnum.FAILED,
+        message=(
+          f"Invalid custom nicotine level '{formula.nic_level}'. "
+          "Must be 0mg-20mg (in 0.5mg increments), 'Hit35', or 'Hit50'."
+        ),
+      )
+    )
+  
   formula = Formula(
     slug=slug,
     name=formula.name,
-    nic_level=formula.nic_level,
+    nic_level=normalized_nic_level,
     flavor_id=flavor.id,
     is_pre_mix=formula.is_pre_mix,
     is_old_mix=formula.is_old_mix,

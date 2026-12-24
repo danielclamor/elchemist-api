@@ -5,6 +5,7 @@ from sqlalchemy import select
 import strawberry
 
 from models import (
+  NIC_LEVELS,
   Eliquid, 
   Formula, 
   ChillType, 
@@ -91,12 +92,27 @@ def create_eliquid(db: Session, input: "EliquidCreateInput") -> EliquidCreatePay
     else:
       formula_id = formula.id
   
+  normalized_nic_level: str | None = None
+  if input.nic_level is not None:
+    normalized_nic_level = str(input.nic_level).strip()
+    if normalized_nic_level not in NIC_LEVELS:
+      return EliquidCreatePayload(
+        eliquid=None,
+        feedback=Feedback(
+          status=FeedbackStatusEnum.FAILED,
+          message=(
+            f"Invalid custom nicotine level '{input.nic_level}'. "
+            "Must be 0mg-20mg (in 0.5mg increments), 'Hit35', or 'Hit50'."
+          ),
+        )
+      )
+  
   eliquid = Eliquid(
     sku=input.sku,
     description=input.description,
     flavor_id=flavor.id,
     bottle_size=BottleSize[input.bottle_size.name],
-    nic_level=input.nic_level,
+    nic_level=normalized_nic_level,
     bottle_color=BottleColor[input.bottle_color.name],
     formula_id=formula_id,
   )
