@@ -92,14 +92,6 @@ class OrderType(relay.Node):
     return self._model.effective_nic_level
   
   @strawberry.field
-  def effective_nic_level_label(self) -> str | None:
-    return self._model.effective_nic_level_label
-  
-  @strawberry.field
-  def effective_nic_level_mg(self) -> float | None:
-    return self._model.effective_nic_level_mg
-  
-  @strawberry.field
   def order_volume_ml(self) -> float:
     return self._model.order_volume_ml
   

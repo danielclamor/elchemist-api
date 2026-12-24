@@ -771,7 +771,7 @@ class Order(Base):
   # --- NICOTINE & VOLUME HELPERS ---
   @property
   def effective_nic_level(self) -> str:
-    if self.eliquid.nic_level == NicLevel.CUSTOM:
+    if self.eliquid.is_custom_nic:
       return self.custom_nic_level
     return self.eliquid.nic_level
   
