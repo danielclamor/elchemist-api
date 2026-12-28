@@ -499,6 +499,7 @@ def test_full_order_to_label_workflow_and_premix_fifo(gql, seed_catalog):
   assert res1["feedback"]["status"] == "SUCCESS"
   order1 = res1["order"]
   assert order1["fulfillmentStatus"] == "PENDING"
+  assert order1["effectiveNicLevel"] == "3mg"
   assert len(order1["batchFulfillments"]) == 1
   f1 = order1["batchFulfillments"][0]
   assert f1["status"] == "NEEDS_MIXING"
@@ -510,6 +511,7 @@ def test_full_order_to_label_workflow_and_premix_fifo(gql, seed_catalog):
   })["batchCreate"]
   assert batch_res["feedback"]["status"] == "SUCCESS"
   assert batch_res["batch"]["batchVolumeMl"] == 1200.0
+  assert batch_res["batch"]["nicLevel"] == "3mg"
   batch_id = batch_res["batch"]["id"]
   
   order1 = gql(ORDER_QUERY, {"identifier": {"id": order1["id"]}})["order"]
@@ -535,6 +537,7 @@ def test_full_order_to_label_workflow_and_premix_fifo(gql, seed_catalog):
     }
   })["orderCreate"]
   order2 = res2["order"]
+  assert order2["effectiveNicLevel"] == "3mg"
   splits = sorted(order2["batchFulfillments"], key=lambda s: s["fulfillmentNumber"])
   assert len(splits) == 2
   assert splits[0]["status"] == "READY_TO_PUMP"
@@ -618,6 +621,7 @@ def test_order_cancel_frees_unpumped_premix_and_blocks_pumped_or_labeled_orders(
   o1 = gql(ORDER_CREATE, {
     "input": {"eliquidIdentifier": {"sku": "BRI-120-3MG-CLR"}, "orderQuantity": 6}
   })["orderCreate"]["order"]
+  assert o1["effectiveNicLevel"] == "3mg"
   f1 = o1["batchFulfillments"][0]
 
   b1_id = gql(BATCH_CREATE, {
@@ -647,6 +651,7 @@ def test_order_cancel_frees_unpumped_premix_and_blocks_pumped_or_labeled_orders(
   o3 = gql(ORDER_CREATE, {
     "input": {"eliquidIdentifier": {"sku": "BRI-120-3MG-CLR"}, "orderQuantity": 4}
   })["orderCreate"]["order"]
+  assert o3["effectiveNicLevel"] == "3mg"
   assert o3["batchFulfillments"][0]["status"] == "READY_TO_PUMP"
   assert o3["batchFulfillments"][0]["batch"]["batchNumber"] == b1["batchNumber"]
 
