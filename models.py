@@ -799,7 +799,7 @@ class Order(Base):
         raise ValueError("Custom order is missing custom_nic_level.")
       physical_mg = parse_nic_level_to_physical_mg(self.custom_nic_level)
       return formula.compute_target_nic_str(physical_mg)
-    parse_nic_level_to_physical_mg(self.eliquid.nic_level)
+    physical_mg = parse_nic_level_to_physical_mg(self.eliquid.nic_level)
     return formula.compute_target_nic_str(physical_mg)
   
   def resolve_nic(self, selected_formula: Formula | None = None) -> tuple:
