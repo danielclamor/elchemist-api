@@ -518,7 +518,9 @@ def test_full_order_to_label_workflow_and_premix_fifo(gql, seed_catalog):
   assert order1["fulfillmentStatus"] == "IN_PROGRESS"
   f1 = order1["batchFulfillments"][0]
 
-  gql(BATCH_SET_VOLUME, {"identifier": {"id": batch_id}, "batchVolumeMl": 1800.0})
+  batch_set_vol_res = gql(BATCH_SET_VOLUME, {"identifier": {"id": batch_id}, "batchVolumeMl": 1800.0})
+  assert batch_set_vol_res["batchSetVolumeMl"]["batch"]["batchVolumeMl"] == 1800.0
+  
   mixed = gql(BATCH_MARK_MIXED, {"id": batch_id})["batchMarkMixed"]["batch"]
   assert mixed["isMixed"] == True
   assert mixed["batchNumber"] is not None
