@@ -162,6 +162,7 @@ from api_graphql.types.nic_base_option import (
   NicBaseOptionsBulkDeletePayload,
   NicBaseOptionType,
 )
+from api_graphql.types.nic_level_option import NicLevelOptionType
 from api_graphql.types.order import (
   OrderCreateInput,
   OrderCreatePayload,
@@ -183,7 +184,7 @@ from api_graphql.types.recipe import (
   RecipeInput,
   RecipeType,
 )
-from models import FulfillmentStatus, OrderFulfillmentStatus
+from models import FulfillmentStatus, OrderFulfillmentStatus, NIC_LEVELS
 
 
 def _cursor_index(cursor: str) -> int:
@@ -483,7 +484,11 @@ class Query:
   #   db = info.context["db"]
   #   return [LocationType.from_model(l) for l in get_all_locations(db, include_archived=include_archived)]
 
-
+  @strawberry.field
+  def nic_level_options(self) -> list[NicLevelOptionType]:
+    return [NicLevelOptionType(label=k, value=v) for k, v in NIC_LEVELS.items()]
+  
+  
 @strawberry.type
 class Mutation:
   @strawberry.mutation
