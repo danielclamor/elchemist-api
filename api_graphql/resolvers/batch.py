@@ -1048,7 +1048,9 @@ def assign_fulfillments_to_batch(
           ),
         )
 
-    expected_nic = f.order.resolve_target_nic_str(selected_formula=batch.formula)
+    # expected_nic = f.order.resolve_target_nic_str(selected_formula=batch.formula)
+    resolved_nic = f.order.resolve_nic(selected_formula=batch.formula)
+    expected_nic = Decimal(str(resolved_nic[1]))
     if expected_nic is None or (
       batch.target_nic_str is not None
       and round(float(batch.target_nic_str), 6) != round(float(expected_nic), 6)
