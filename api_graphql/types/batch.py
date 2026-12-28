@@ -23,7 +23,7 @@ class BatchType(relay.Node):
   batch_number: str | None
   formula_name_snapshot: str
   nic_level: str
-  target_nic_str: float | None
+  target_nic_str: float
   batch_volume_ml: float | None
   batch_weight_g: float | None
   physical_remaining_ml: float | None

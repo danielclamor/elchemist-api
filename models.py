@@ -1080,7 +1080,6 @@ class Batch(Base):
   def is_custom_mix(self) -> bool:
     if self.mix_overrides is not None or (
       self.formula is not None
-      and self.target_nic_str is not None
       and self.target_nic_str != self.formula.target_nic_str
     ):
       return True
