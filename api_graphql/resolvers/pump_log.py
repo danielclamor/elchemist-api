@@ -192,9 +192,9 @@ def start_pump_run(
 
   # expected_nic = order.resolve_target_nic_str(selected_formula=batch.formula)
   resolved_nic = order.resolve_nic(selected_formula=batch.formula)
-  expected_nic = Decimal(str(resolved_nic[1]))
-  if batch.target_nic_str is not None and expected_nic is not None:
-    if round(float(batch.target_nic_str), 6) != round(float(expected_nic), 6):
+  expected_target_nic_str = Decimal(str(resolved_nic[1]))
+  if batch.target_nic_str is not None and expected_target_nic_str is not None:
+    if round(float(batch.target_nic_str), 6) != round(float(expected_target_nic_str), 6):
       return PumpLogCreatePayload(
         pump_log=None,
         feedback=Feedback(status=FeedbackStatusEnum.FAILED, message="Batch nicotine strength does not match order."),
