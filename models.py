@@ -808,8 +808,8 @@ class Order(Base):
       if not self.custom_nic_level:
         raise ValueError("Custom order is missing custom_nic_level.")
       physical_mg = parse_nic_level_to_physical_mg(self.custom_nic_level)
-      return (self.effective_nic_level, formula.compute_target_nic_str(physical_mg))
-    parse_nic_level_to_physical_mg(self.eliquid.nic_level)
+      return (self.custom_nic_level, formula.compute_target_nic_str(physical_mg))
+    physical_mg = parse_nic_level_to_physical_mg(self.eliquid.nic_level)
     return (self.effective_nic_level, formula.compute_target_nic_str(physical_mg))
   
   def __repr__(self) -> str:
