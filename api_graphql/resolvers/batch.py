@@ -353,7 +353,6 @@ def create_batch(
 
       batch.batch_volume_ml = Decimal(str(batch_volume_ml))
       batch.batch_weight_g = Decimal(str(recipe.total_weight_g))
-      batch.batch_volume_ml
     
     db.commit()
   except IntegrityError:
@@ -512,14 +511,14 @@ def set_batch_volume_ml(
       ),
     )
   
-  if batch_volume_ml <= 0:
-    return BatchUpdatePayload(
-      batch=None,
-      feedback=Feedback(
-        status=FeedbackStatusEnum.FAILED,
-        message="Volume must be greater than 0.",
-      ),
-    )
+  # if batch_volume_ml <= 0:
+  #   return BatchUpdatePayload(
+  #     batch=None,
+  #     feedback=Feedback(
+  #       status=FeedbackStatusEnum.FAILED,
+  #       message="Volume must be greater than 0.",
+  #     ),
+  #   )
   
   if batch.formula is None:
     return BatchUpdatePayload(
@@ -1076,11 +1075,27 @@ def assign_fulfillments_to_batch(
       )
 
   try:
+    batch_volume_ml = float(batch.batch_volume_ml)
+    
     for f in fetched_fulfillments:
       f.batch_id = batch.id
       f.batch = batch
+      batch_volume_ml += float(f.volume_ml)
       sync_fulfillment_and_order_status(db=db, fulfillment=f)
 
+    if batch_volume_ml > 0:
+      params = build_mix_parameters(
+        formula=batch.formula,
+        batch_volume_ml=float(batch_volume_ml),
+        target_nic_str=float(batch.target_nic_str) if batch.target_nic_str is not None else None,
+        overrides=parse_mix_overrides(batch.mix_overrides),
+      )
+      
+      recipe = build_recipe(params)
+
+      batch.batch_volume_ml = Decimal(str(batch_volume_ml))
+      batch.batch_weight_g = Decimal(str(recipe.total_weight_g))
+    
     db.commit()
   except SQLAlchemyError:
     db.rollback()
