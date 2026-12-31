@@ -352,6 +352,30 @@ mutation BatchMarkDepleted($identifier: BatchIdentifierInput!) {
 }
 """
 
+BATCH_ASSIGN_FULFILLMENTS = """
+mutation BatchAssignFulfillments($batchIdentifier: BatchIdentifierInput!, $fulfillmentIdentifiers: [FulfillmentIdentifierInput!]!) {
+  batchAssignFulfillments(
+    batchIdentifier: $batchIdentifier
+    fulfillmentIdentifiers: $fulfillmentIdentifiers
+  ) {
+    feedback { status message }
+    batch {
+      id
+      batchNumber
+      isMixed
+      isCustomMix
+      nicLevel
+      targetNicStr
+      physicalRemainingMl
+      batchVolumeMl
+      orderFulfillments {
+        fulfillmentNumber
+      }
+    }
+  }
+}
+"""
+
 BATCH_ADJUST_REMAINING = """
 mutation BatchAdjustRemaining($identifier: BatchIdentifierInput!, $physicalRemainingMl: Float!) {
   batchAdjustRemainingMl(identifier: $identifier, physicalRemainingMl: $physicalRemainingMl) {
@@ -1193,3 +1217,65 @@ def test_batch_depletes_before_reaching_fulfillment_quantity_auto_splits_with_pu
   extra_order = extra_f1["order"]
   assert extra_f1["status"] == "PUMPED"
   assert extra_order["fulfillmentStatus"] == "IN_PROGRESS"  
+
+def test_batch_with_regular_and_custom_eliquid_orders(gql, seed_catalog):
+  """
+  1. Order 1 Regular 60mL (1 x 60mL = 60mL) arrives with 0 premix stock -> NEEDS_MIXING.
+  2. Mixer creates a batch for Order 1, sets 60mL volume
+  3. Order 1 Custom 120mL (1 x 120mL = 120mL) arrives with 0 premix stock -> NEEDS_MIXING.
+  4. Assign custom to batch
+  """
+  
+  # 1.
+  res1 = gql(ORDER_CREATE, {
+    "input": {
+      "eliquidIdentifier": {"sku": "BRI-60-3MG-CLR"},
+      "orderQuantity": 1,
+    }
+  })["orderCreate"]
+  assert res1["feedback"]["status"] == "SUCCESS"
+  order1 = res1["order"]
+  assert order1["fulfillmentStatus"] == "PENDING"
+  assert order1["effectiveNicLevel"] == "3mg"
+  assert len(order1["batchFulfillments"]) == 1
+  o1_f1 = order1["batchFulfillments"][0]
+  assert o1_f1["status"] == "NEEDS_MIXING"
+  assert o1_f1["quantity"] == 1
+  
+  # 2.
+  batch_res = gql(BATCH_CREATE, {
+    "fulfillmentIdentifiers": [{"id": o1_f1["id"]}],
+  })["batchCreate"]
+  assert batch_res["feedback"]["status"] == "SUCCESS"
+  assert batch_res["batch"]["batchVolumeMl"] == 60.0
+  assert batch_res["batch"]["nicLevel"] == "3mg"
+  batch_id = batch_res["batch"]["id"]
+  
+  # 3.
+  res2 = gql(ORDER_CREATE, {
+    "input": {
+      "eliquidIdentifier": {"sku": "CUST-BRI-120-CLR"},
+      "orderQuantity": 1,
+      "customNicLevel": "3mg"
+    }
+  })["orderCreate"]
+  assert res2["feedback"]["status"] == "SUCCESS"
+  order2 = res2["order"]
+  assert order2["fulfillmentStatus"] == "PENDING"
+  assert order2["effectiveNicLevel"] == "3mg"
+  assert len(order2["batchFulfillments"]) == 1
+  o2_f1 = order2["batchFulfillments"][0]
+  assert o2_f1["status"] == "NEEDS_MIXING"
+  assert o2_f1["quantity"] == 1
+  
+  assign_res = gql(BATCH_ASSIGN_FULFILLMENTS, {
+    "batchIdentifier": {"id": batch_id},
+    "fulfillmentIdentifiers": [{"id": o2_f1["id"]}]
+  })["batchAssignFulfillments"]
+  assert assign_res["feedback"]["status"] == "SUCCESS"
+  assert assign_res["batch"]["batchVolumeMl"] == 180.0
+  assert assign_res["batch"]["nicLevel"] == "3mg"
+  assert assign_res["batch"]["orderFulfillments"] == [
+    {"fulfillmentNumber": o1_f1["fulfillmentNumber"]}, 
+    {"fulfillmentNumber": o2_f1["fulfillmentNumber"]}
+  ]
